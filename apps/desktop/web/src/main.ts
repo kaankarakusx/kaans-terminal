@@ -24,9 +24,9 @@ const isChat = location.hash.startsWith('#chat=')
 if (isTerm || isChat) document.documentElement.classList.add('term-window')
 // Her pencere yalnızca kendi kökünü yükler: terminal penceresi ana panelin kodunu (three.js, paneller,
 // sayfalar) indirip ayrıştırmaz. Yeni pencere açılışını en çok bu yavaşlatıyordu.
-const root = isTerm
-  ? import('./term/TermApp.svelte')
-  : isChat
-    ? import('./chat/ChatApp.svelte')
-    : import('./App.svelte')
-void root.then(({ default: Root }) => mount(Root, { target: document.getElementById('app')! }))
+// Her import AYRI ifadede olmalı: Vite 8 (rolldown) tek `? :` içindeki import'ları tek ön yükleme sarmalayıcısına
+// koyup hepsine yalnızca son dalın (App) CSS/JS bağımlılıklarını veriyor; terminal penceresi kendi CSS'ini almıyordu.
+const target = document.getElementById('app')!
+if (isTerm) void import('./term/TermApp.svelte').then(({ default: Root }) => mount(Root, { target }))
+else if (isChat) void import('./chat/ChatApp.svelte').then(({ default: Root }) => mount(Root, { target }))
+else void import('./App.svelte').then(({ default: Root }) => mount(Root, { target }))
