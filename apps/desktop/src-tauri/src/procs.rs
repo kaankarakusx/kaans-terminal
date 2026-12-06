@@ -80,6 +80,25 @@ mod imp {
             .collect()
     }
 
+    /// Yalnızca ebeveyn: `PROC_PIDT_SHORTBSDINFO` (TASKALLINFO'dan çok daha hafif, başka kullanıcının
+    /// süreçlerinde de çalışır).
+    pub fn ppid(pid: u32) -> Option<u32> {
+        let ipid = libc::c_int::try_from(pid).ok()?;
+        let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdshortinfo>()).ok()?;
+        // SAFETY: düz C yapısı; proc_pidinfo en fazla `size` bayt yazar.
+        let mut si: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+        let got = unsafe {
+            libc::proc_pidinfo(
+                ipid,
+                libc::PROC_PIDT_SHORTBSDINFO,
+                0,
+                (&raw mut si).cast(),
+                size,
+            )
+        };
+        (got == size).then_some(si.pbsi_ppid)
+    }
+
     pub fn info(pid: u32) -> Option<ProcInfo> {
         let ipid = libc::c_int::try_from(pid).ok()?;
         let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_taskallinfo>()).ok()?;
@@ -320,6 +339,14 @@ mod imp {
     }
 
     /// Bütün tablo tek anlık görüntüden (Windows'ta her süreç için ayrı anlık görüntü pahalı).
+    /// pid → ebeveyn, tek anlık görüntüden.
+    pub fn parent_map() -> std::collections::HashMap<u32, u32> {
+        snapshot()
+            .into_iter()
+            .map(|(pid, ppid, _)| (pid, ppid))
+            .collect()
+    }
+
     pub fn table() -> Vec<ProcInfo> {
         snapshot()
             .into_iter()
@@ -369,6 +396,9 @@ mod imp {
     pub fn info(_pid: u32) -> Option<ProcInfo> {
         None
     }
+    pub fn ppid(_pid: u32) -> Option<u32> {
+        None
+    }
     pub fn path(_pid: u32) -> Option<String> {
         None
     }
@@ -387,6 +417,49 @@ mod imp {
 }
 
 pub use imp::{all_pids, args, current_uid, cwd, info, path, tty};
+
+/// Ebeveyn sorguları için tek turluk önbellek. Engine her saniye oturum × terminal × uygulama için
+/// soy ağacına bakar; her adımda kernel'e (Windows'ta tam ToolHelp anlık görüntüsüne) gitmek yerine
+/// bir pid'in ebeveyni turda bir kez okunur.
+#[derive(Default)]
+pub struct Parents {
+    map: std::cell::RefCell<std::collections::HashMap<u32, Option<u32>>>,
+    #[cfg(windows)]
+    loaded: std::cell::Cell<bool>,
+}
+
+impl Parents {
+    pub fn ppid(&self, pid: u32) -> Option<u32> {
+        let mut map = self.map.borrow_mut();
+        #[cfg(windows)]
+        if !self.loaded.replace(true) {
+            map.extend(imp::parent_map().into_iter().map(|(p, pp)| (p, Some(pp))));
+        }
+        #[cfg(windows)]
+        let lookup = |_pid: u32| None;
+        #[cfg(not(windows))]
+        let lookup = imp::ppid;
+        *map.entry(pid).or_insert_with(|| lookup(pid))
+    }
+
+    /// `pid`, `ancestor`'ın torunu mu (en fazla 12 kuşak yukarı bakılır).
+    pub fn is_descendant(&self, pid: u32, ancestor: u32) -> bool {
+        let mut cur = pid;
+        for _ in 0..12 {
+            let Some(ppid) = self.ppid(cur) else {
+                return false;
+            };
+            if ppid == ancestor {
+                return true;
+            }
+            if ppid <= 1 || ppid == cur {
+                return false;
+            }
+            cur = ppid;
+        }
+        false
+    }
+}
 
 /// Bütün süreçlerin bilgisi.
 pub fn table() -> Vec<ProcInfo> {
@@ -424,6 +497,19 @@ mod tests {
         d.sort();
         assert_eq!(d, [11, 12, 13]);
         assert!(descendants(20, &t).is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn parents_walk_the_real_tree() {
+        let me = std::process::id();
+        let parent = std::os::unix::process::parent_id();
+        let p = Parents::default();
+        assert_eq!(p.ppid(me), Some(parent));
+        assert!(p.is_descendant(me, parent));
+        assert!(p.is_descendant(me, 1) || parent == 1);
+        assert!(!p.is_descendant(parent, me));
+        assert_eq!(p.ppid(u32::MAX - 1), None);
     }
 
     #[cfg(target_os = "macos")]

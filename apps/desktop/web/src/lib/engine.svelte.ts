@@ -7,6 +7,7 @@ import type { EngineEvent, PowerState, SessionView, Snapshot } from './types'
 // src-tauri/src/lib.rs ile aynı adlar
 const EV_STATE = 'engine://state'
 const EV_EVENTS = 'engine://events'
+const EV_SESSIONS = 'engine://sessions'
 const EV_POWER = 'power://state'
 const EV_PROFILE = 'profile://changed'
 const RING = 200
@@ -23,9 +24,14 @@ class EngineStore {
   connected = $state(false)
   demo = $state(false)
 
-  sessionsById = $derived(new Map<string, SessionView>((this.snapshot?.sessions ?? []).map((s) => [s.id, s])))
+  /** `sessionsOnly` kipinde (terminal pencereleri) `engine://sessions` olayından gelen liste. */
+  private liveSessions = $state.raw<SessionView[] | null>(null)
+  sessions = $derived(this.liveSessions ?? this.snapshot?.sessions ?? [])
+  sessionsById = $derived(new Map<string, SessionView>(this.sessions.map((s) => [s.id, s])))
 
   /** Yeni olay dinleyicileri (orbit.map okları, sesler). */
+  private seq = 0
+  private started = false
   private listeners = new Set<(batch: EngineEvent[]) => void>()
 
   onEvents(fn: (batch: EngineEvent[]) => void): () => void {
@@ -33,7 +39,15 @@ class EngineStore {
     return () => this.listeners.delete(fn)
   }
 
-  async start() {
+  /**
+   * `sessionsOnly`: tam snapshot dinlenmez, yalnızca oturum listesi (`sessions`) güncel tutulur.
+   * Terminal pencereleri bunu kullanır: Tauri olayı yalnızca dinleyen pencerede çalıştırır, büyük
+   * snapshot'ı her pencerenin ana iş parçacığında ayrıştırmaya gerek kalmaz. `snapshot` ilk değerde kalır.
+   */
+  async start({ sessionsOnly = false }: { sessionsOnly?: boolean } = {}) {
+    // Bir kez: ikinci çağrı (bileşen yeniden bağlanınca, HMR) dinleyicileri çiftler ve olaylar iki kez eklenir.
+    if (this.started) return
+    this.started = true
     if (!inTauri) {
       if (import.meta.env.DEV) {
         const { startDemo } = await import('./demo')
@@ -43,9 +57,15 @@ class EngineStore {
       }
       return
     }
-    await listen<Snapshot>(EV_STATE, (e) => {
-      this.snapshot = e.payload
-    })
+    if (sessionsOnly) {
+      await listen<SessionView[]>(EV_SESSIONS, (e) => {
+        this.liveSessions = e.payload
+      })
+    } else {
+      await listen<Snapshot>(EV_STATE, (e) => {
+        this.snapshot = e.payload
+      })
+    }
     await listen<EngineEvent[]>(EV_EVENTS, (e) => this.push(e.payload))
     await listen<PowerState>(EV_POWER, (e) => {
       this.power = e.payload
@@ -66,6 +86,7 @@ class EngineStore {
 
   private push(batch: EngineEvent[], notify = true) {
     if (batch.length === 0) return
+    for (const e of batch) e.seq = ++this.seq
     const next = [...this.events, ...batch].slice(-RING)
     const failed = new Set(this.failed)
     for (const e of batch) if (e.kind === 'toolError' && e.id) failed.add(e.id)

@@ -16,6 +16,7 @@ import { reportError } from '../errors'
 import { CoreHud, STATION_NAME, sessionBadge, stationTexture, type CoreState } from './hud'
 import { CATEGORY, CORE, CORE_HOT, ERROR, HUES, SPACE, STATUS, SUBAGENT } from './palette'
 import { Vehicles, type AppInput, type CarInput, type MeteorInput, type Pick } from './vehicles'
+import { placeLabel } from './labels'
 
 export type Hit = { kind: 'session' } & { id: string } | Pick
 
@@ -58,6 +59,18 @@ const HOME = { r: 27, theta: 0, phi: Math.PI / 2 - 0.44 }
 const PARK_DEPTH = 14
 const BOLT_POINTS = 14
 const MAX_BOLTS = 60
+
+// Kare döngüsünün geçici vektörleri: her karede yeni nesne ayrılmasın (çöp toplama duraklamaları)
+const _proj = new THREE.Vector3()
+const _follow = new THREE.Vector3()
+const _right = new THREE.Vector3()
+const _up = new THREE.Vector3()
+const _fwd = new THREE.Vector3()
+const _occD = new THREE.Vector3()
+const _occC = new THREE.Vector3()
+const _origin = new THREE.Vector3()
+const _white = new THREE.Color('#ffffff')
+const _error = new THREE.Color(ERROR)
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
@@ -159,6 +172,8 @@ export class OrbitScene {
   /** Halkaların ortak dönüşü (oturumlar halkada eşit aralıklı dizilir ve birlikte döner) */
   private spin = 0
   private mode: PowerMode = 'foreground'
+  /** Üstü bir sayfayla kaplı ya da ekran dışı: kare çizilmez */
+  private visible = true
   private saver = false
   private pixelRatio = 1
   private lowerAt = 0
@@ -168,6 +183,10 @@ export class OrbitScene {
   private time = 0
   private disposed = false
   private ro: ResizeObserver
+  /** Kap boyutu (resize'da güncellenir; karede DOM'dan okunmaz) */
+  private viewW = 1
+  private viewH = 1
+  private orbiting: Node[] = []
   private minimap: HTMLCanvasElement | null = null
   private frame = 0
   private tmpDir = new THREE.Vector3()
@@ -456,6 +475,10 @@ export class OrbitScene {
     this.bolts.push({ line, from, to, ctrl, t: 0, station: category ?? 'plan', error })
   }
 
+  setVisible(visible: boolean) {
+    this.visible = visible
+  }
+
   setPower(mode: PowerMode, saver: boolean) {
     this.mode = mode
     this.saver = saver
@@ -661,6 +684,9 @@ export class OrbitScene {
   private resize() {
     const w = Math.max(1, this.host.clientWidth)
     const h = Math.max(1, this.host.clientHeight)
+    this.viewW = w
+    this.viewH = h
+    this.vehicles.setViewSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this.renderer.setPixelRatio(this.pixelRatio)
@@ -693,7 +719,7 @@ export class OrbitScene {
     if (this.disposed) return
     this.raf = requestAnimationFrame(this.loop)
     const now = performance.now()
-    if (this.mode === 'hidden' || document.hidden) {
+    if (this.mode === 'hidden' || document.hidden || !this.visible) {
       this.last = now
       return
     }
@@ -734,13 +760,13 @@ export class OrbitScene {
       this.cam.theta += dt * 0.05
       this.cam.r = THREE.MathUtils.lerp(this.cam.r, 34 + Math.sin(this.cineT * 0.11) * 6, dt * 0.4)
       this.cam.phi = THREE.MathUtils.lerp(this.cam.phi, Math.PI / 2 - 0.35 + Math.sin(this.cineT * 0.07) * 0.25, dt * 0.4)
-      this.cam.target.lerp(new THREE.Vector3(), dt * 0.4)
+      this.cam.target.lerp(_origin, dt * 0.4)
     }
     // Yeni giren meteoru kamera takip eder (kullanıcı kamerayı ellemiyorsa); bitince eski hedefe döner.
     const follow = this.vehicles.focusTarget()
     if (follow && !this.dragging && !this.flight) {
       this.beforeFollow ??= this.cam.target.clone()
-      this.cam.target.lerp(follow.clone().multiplyScalar(0.6), Math.min(1, dt * 1.5))
+      this.cam.target.lerp(_follow.copy(follow).multiplyScalar(0.6), Math.min(1, dt * 1.5))
     } else if (!follow && this.beforeFollow && !this.dragging) {
       this.flyTo({ target: this.beforeFollow }, 1.2)
       this.beforeFollow = null
@@ -758,20 +784,30 @@ export class OrbitScene {
 
     // Yörüngedeki oturumlar: sırayla halkalara dağıtılır, her halkada eşit aralıklı (üst üste binmez)
     this.spin += dt * 0.07 * slow
-    const orbiting = [...this.nodes.values()]
-      .filter((n) => n.data.status === 'busy' || n.data.status === 'ended')
-      .sort((a, b) => a.slot - b.slot)
-    const perRing = RINGS.map((_, r) => orbiting.filter((_, k) => k % RINGS.length === r))
-    perRing.forEach((list, r) =>
-      list.forEach((n, k) => {
-        n.radius = THREE.MathUtils.lerp(n.radius, RINGS[r], Math.min(1, dt * 2))
-        // iç ve dış halka zıt yöne, kaydırılmış başlangıçla
-        const target = (r % 2 ? -1 : 1) * this.spin + (k / list.length) * Math.PI * 2 + r * 0.6
-        let d = target - n.angle
-        d = Math.atan2(Math.sin(d), Math.cos(d))
-        n.angle += d * Math.min(1, dt * 2.5)
-      }),
-    )
+    // Sırayla halkalara: j. oturum (j % R). halkanın floor(j / R). sırası (dizi her karede yeniden kurulmaz)
+    const orbiting = this.orbiting
+    orbiting.length = 0
+    for (const n of this.nodes.values()) if (n.data.status === 'busy' || n.data.status === 'ended') orbiting.push(n)
+    orbiting.sort((a, b) => a.slot - b.slot)
+    const R = RINGS.length
+    for (let j = 0; j < orbiting.length; j++) {
+      const n = orbiting[j]
+      const r = j % R
+      const k = Math.floor(j / R)
+      const count = Math.floor((orbiting.length - 1 - r) / R) + 1
+      n.radius = THREE.MathUtils.lerp(n.radius, RINGS[r], Math.min(1, dt * 2))
+      // iç ve dış halka zıt yöne, kaydırılmış başlangıçla
+      const target = (r % 2 ? -1 : 1) * this.spin + (k / count) * Math.PI * 2 + r * 0.6
+      let d = target - n.angle
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      n.angle += d * Math.min(1, dt * 2.5)
+    }
+    // Ayların yönü için kamera eksenleri karede bir kez
+    _right.setFromMatrixColumn(this.camera.matrixWorld, 0)
+    _up.setFromMatrixColumn(this.camera.matrixWorld, 1)
+    _fwd.setFromMatrixColumn(this.camera.matrixWorld, 2)
+    const w = this.viewW
+    const h = this.viewH
 
     const parkTmp = new THREE.Vector3()
     const home = new THREE.Vector3()
@@ -813,42 +849,32 @@ export class OrbitScene {
       n.moons.forEach((m, i) => {
         const a = this.time * 1.4 * slow + (i / n.moons.length) * Math.PI * 2
         const r = 1.05 * n.group.scale.x
-        const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0)
-        const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1)
-        const fwd = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 2)
-        m.position.copy(n.world).addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r * 0.45).addScaledVector(fwd, Math.sin(a) * r * 0.6)
+        m.position.copy(n.world).addScaledVector(_right, Math.cos(a) * r).addScaledVector(_up, Math.sin(a) * r * 0.45).addScaledVector(_fwd, Math.sin(a) * r * 0.6)
         m.quaternion.copy(this.camera.quaternion)
         m.scale.setScalar(n.group.scale.x)
         m.visible = n.group.visible
       })
 
       // başlık: yörüngedeyken altıgenin altında; park halinde ya da çekirdeğin arkasında gösterilmez
-      const p = n.world.clone().project(this.camera)
+      const p = _proj.copy(n.world).project(this.camera)
       const behindCore = this.occludedByCore(n.world)
       const show = n.park < 0.2 && n.gone < 0.5 && p.z < 1 && !behindCore
-      n.label.style.opacity = show ? String(1 - n.park * 5) : '0'
-      if (show) {
-        const w = this.host.clientWidth
-        const h = this.host.clientHeight
-        n.label.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h + 34}px) translateX(-50%)`
-      }
+      placeLabel(n.label, show, ((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h + 34, (1 - n.park * 5).toFixed(2))
     }
 
     // istasyonlar: ok gelince parlar; etiket istasyonun altında (çekirdeğin arkasındaysa gizli)
-    const w = this.host.clientWidth
-    const h = this.host.clientHeight
     for (const st of this.stations.values()) {
       st.flash = Math.max(0, st.flash - dt * 2.5)
       st.error = Math.max(0, st.error - dt * 1.5)
       const mat = st.sprite.material as THREE.SpriteMaterial
       mat.opacity = 0.75 + st.flash * 0.25
-      mat.color.set(st.error > 0 ? ERROR : '#ffffff')
+      mat.color.copy(st.error > 0 ? _error : _white)
       st.sprite.scale.setScalar(1.45 * (1 + st.flash * 0.3))
-      const p = st.pos.clone().project(this.camera)
+      const p = _proj.copy(st.pos).project(this.camera)
       const show = p.z < 1 && !this.occludedByCore(st.pos)
-      st.label.style.opacity = show ? '1' : '0'
-      if (show) st.label.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h + 22}px) translateX(-50%)`
-      st.label.classList.toggle('hot', st.flash > 0.05)
+      placeLabel(st.label, show, ((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h + 22)
+      const hot = st.flash > 0.05
+      if (st.label.classList.contains('hot') !== hot) st.label.classList.toggle('hot', hot)
     }
 
     // ışık okları
@@ -882,13 +908,12 @@ export class OrbitScene {
 
   private occludedByCore(p: THREE.Vector3): boolean {
     const o = this.camera.position
-    const d = p.clone().sub(o)
+    const d = _occD.copy(p).sub(o)
     const len = d.length()
     d.normalize()
     const t = -o.dot(d)
     if (t <= 0 || t >= len) return false
-    const closest = o.clone().addScaledVector(d, t)
-    return closest.length() < CORE_OCCLUDE
+    return _occC.copy(o).addScaledVector(d, t).length() < CORE_OCCLUDE
   }
 
   private drawMinimap(c: HTMLCanvasElement) {
@@ -942,7 +967,10 @@ export class OrbitScene {
     o.traverse((x) => {
       const m = x as THREE.Mesh
       m.geometry?.dispose()
-      ;(m.material as THREE.Material | undefined)?.dispose()
+      const mat = m.material as THREE.SpriteMaterial | undefined
+      // Rozetlerin kendi CanvasTexture'ı da atılır (yoksa her kapanan oturum/terminal GPU'da kalır)
+      if (mat?.map && mat.map !== this.glowTex) mat.map.dispose()
+      mat?.dispose()
     })
     o.removeFromParent()
   }

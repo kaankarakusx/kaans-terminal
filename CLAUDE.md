@@ -365,6 +365,10 @@ okuyucusu yazılacak (tahminle yazma).
   Protokolü değiştirince `PROTOCOL_VERSION`'ı artır (eski sunucu oturumsuzsa kapanıp yenisi başlar).
 - `Control` tek paylaşılan bağlantı; her ekran bölmesi ayrı `Attachment` bağlantısı (geçmiş yalnızca ona oynatılır).
   Ayrılma `Detach` → `Detached` el sıkışmasıyla biter (interprocess'te yarım kapatmak bağlantıyı kapatmaz).
+- Hiçbir terminal yazımı ana iş parçacığını bekletmez: `Attachment` girdi/boyut/ayrılmayı kendi yazıcı iş parçacığına
+  kuyruklar (`term_input` sıra için senkron ama beklemez); sunucuda PTY girdisi oturum başına yazıcıdadır (girdiyi
+  okumayan süreç yalnızca onu bekletir). Çıktı `client::coalesce` ile birleşir: boştaki ilk parça (tuş yankısı)
+  hemen, yoğun akış 8 ms / 64 KB'lık mesajlarla sayfaya gider.
 - Geçmiş: oturum başına 2 MB; kesilmişse ilk satır sonundan oynatılır. DEC 2026 senkron çıktı işaretleri olduğu gibi
   geçer (screen yok, röleye gerek yok).
 - End Session: SIGHUP (ön plan grubu + kabuk) → 1,2 sn → SIGTERM → 1,5 sn → SIGKILL; son bilinen alt süreçler dahil.
@@ -376,7 +380,11 @@ okuyucusu yazılacak (tahminle yazma).
 
 ## Terminal penceresi (`web/src/term/`)
 - Pencere etiketi `term-*` (capabilities'te izinli); adres `index.html#term=<etiket>&open=<oturum>`. `main.ts` hash'e
-  göre `TermApp` ya da ana paneli bağlar.
+  göre `TermApp`, `ChatApp` ya da ana paneli **dinamik** içe aktarır (terminal penceresi ana panelin kodunu yüklemesin).
+- Yedek pencere: arka planda gizli bir terminal penceresi hazır bekler (`term::prepare_spare`, `#…&spare=1`; açılıştan
+  4 sn sonra, kullanılınca 1,5 sn sonra yenisi). `term_open_window` onu `term://adopt` ile ({session, layout})
+  görünür yapar; `layout` kapalı pencerenin kayıtlı düzenidir (`WindowModel.adopt`). Sayfa dinlemeye başlayınca
+  `term_spare_ready`; hazır değilse eskisi gibi yeni pencere kurulur.
 - Sekme/bölme durumu `localStorage` (`term.win.<etiket>`, dizin `term.windows`). Açılışta pencereler kendiliğinden açılmaz; oturum
   kart/araba ile açılınca penceresi kayıtlı düzeniyle (`windowFor`) gelir.
 - Uygulama menüsünde "Close Window ⌘W" yok (bkz. `lib.rs::app_menu`): ⌘W bölmeyi kapatır, oturum yaşar.
@@ -386,8 +394,12 @@ okuyucusu yazılacak (tahminle yazma).
 - Tarayıcı otomasyonunda "type" eylemi xterm'e ulaşmaz; tek tek tuş gönder.
 
 ## Uygulama ↔ sayfa köprüsü
-- Rust → sayfa: her saniye `engine://state` (`Snapshot`), yeni olay varsa `engine://events` (`EngineEvent[]`),
-  güç değişince `power://state`. Adlar `lib.rs` ve `web/src/lib/engine.svelte.ts` içinde aynı olmalı.
+- Rust → sayfa: snapshot her saniye hesaplanır ama `engine://state` yalnızca içerik değişince (en geç 10 sn'de bir;
+  `EmitGate`) gider; yeni olay varsa `engine://events` (`EngineEvent[]`), güç değişince `power://state`. Terminal
+  pencereleri tam snapshot'ı dinlemez, yalnızca `engine://sessions` (`engine.start({ sessionsOnly: true })`,
+  `engine.sessions`). Her `emit` dinleyen her pencerede ana iş parçacığında JS çalıştırır: JS `listen()` hedefi `Any`
+  olduğu için `emit_to` pencereyi dışlamaz; ayırmak için ayrı olay adı kullan. Adlar `lib.rs` ve
+  `web/src/lib/engine.svelte.ts` içinde aynı olmalı. Olaylara sayfada `seq` verilir (liste anahtarı).
 - Sayfa → Rust: `invoke('engine_initial')` son snapshot'ı, son 200 olayı ve güç durumunu verir.
 - Yeni olay dinlemek için `engine.onEvents(fn)` (orbit.map okları böyle beslenir).
 - Rust tipleri `serde(rename_all = "camelCase")`; TS karşılıkları `web/src/lib/types.ts`. Birini değiştirirsen

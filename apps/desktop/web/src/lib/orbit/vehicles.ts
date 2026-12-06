@@ -7,6 +7,7 @@
 import * as THREE from 'three'
 import { terminalBadge } from './hud'
 import { HUES } from './palette'
+import { placeLabel } from './labels'
 
 export interface CarInput {
   id: string
@@ -44,6 +45,8 @@ const PARK_DEPTH = 14
 const APP_LANES = [12.3, 13.4]
 const THRUST = '#5bd8ff'
 const TRAIL = 18
+/** Kare döngüsünde etiket izdüşümü için geçici vektör */
+const _proj = new THREE.Vector3()
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
@@ -77,7 +80,8 @@ interface AppCar {
   body: THREE.Mesh
   thrusters: THREE.Sprite[]
   trail: THREE.Line
-  history: THREE.Vector3[]
+  /** İzde dolu nokta sayısı (noktalar doğrudan GPU tamponunda kaydırılır) */
+  trailLen: number
   angle: number
   lane: number
   world: THREE.Vector3
@@ -109,6 +113,8 @@ export class Vehicles {
   private apps = new Map<string, AppCar>()
   private labelLayer: HTMLDivElement | null = null
   private host: HTMLElement | null = null
+  private viewW = 0
+  private viewH = 0
   private parkSlots: (string | null)[] = []
   private jolt = 0
   private time = 0
@@ -255,7 +261,7 @@ export class Vehicles {
     label.innerHTML = '<b></b><span></span>'
     this.labelLayer?.appendChild(label)
     const lane = this.apps.size % APP_LANES.length
-    return { data: a, group, body, thrusters, trail, history: [], angle: hash(a.id) * Math.PI * 2, lane, world: new THREE.Vector3(), label, gone: 0 }
+    return { data: a, group, body, thrusters, trail, trailLen: 0, angle: hash(a.id) * Math.PI * 2, lane, world: new THREE.Vector3(), label, gone: 0 }
   }
 
   /** Çalışan uygulamalar (dev sunucuları): arabalar */
@@ -405,6 +411,12 @@ export class Vehicles {
 
   // ───────────────────────── döngü ─────────────────────────
 
+  /** Kap boyutu; sahnenin resize'ı verir (karede DOM'dan okunmaz). */
+  setViewSize(w: number, h: number) {
+    this.viewW = w
+    this.viewH = h
+  }
+
   update(dt: number) {
     this.time += dt
     this.jolt = Math.max(0, this.jolt - dt * 2.2)
@@ -441,8 +453,8 @@ export class Vehicles {
     }
 
     // uygulama arabaları: CPU arttıkça hızlanır, iticiler parlar; arkada kısa iz
-    const w = this.host?.clientWidth ?? 0
-    const h = this.host?.clientHeight ?? 0
+    const w = this.host ? this.viewW : 0
+    const h = this.viewH
     for (const car of [...this.apps.values()]) {
       if (car.gone > 0) {
         car.gone += dt * 2.5
@@ -456,24 +468,28 @@ export class Vehicles {
       const r = APP_LANES[car.lane]
       car.world.set(Math.cos(car.angle) * r, 0.5 + Math.sin(this.time * 1.3 + car.angle * 3) * 0.12, Math.sin(car.angle) * r)
       car.group.position.copy(car.world)
-      const tangent = new THREE.Vector3(-Math.sin(car.angle), 0, Math.cos(car.angle))
-      car.group.rotation.set(0, Math.atan2(-tangent.z, tangent.x), -0.08 + Math.sin(this.time * 1.7 + car.angle) * 0.03)
+      // Yörünge teğeti (-sin, 0, cos) yönünde
+      car.group.rotation.set(0, Math.atan2(-Math.cos(car.angle), -Math.sin(car.angle)), -0.08 + Math.sin(this.time * 1.7 + car.angle) * 0.03)
       car.group.scale.setScalar(Math.max(0.0001, 0.95 * (1 - car.gone)))
       for (const t of car.thrusters) t.scale.setScalar(0.25 + load * 0.4 + Math.random() * 0.1)
-      car.history.unshift(car.world.clone())
-      car.history.length = Math.min(car.history.length, TRAIL)
+      // İz: noktalar bir kaydırılır, en başa şimdiki konum (henüz dolmamış kısım en eski noktayı tekrarlar)
       const attr = car.trail.geometry.getAttribute('position') as THREE.BufferAttribute
-      for (let i = 0; i < TRAIL; i++) {
-        const p = car.history[Math.min(i, car.history.length - 1)] ?? car.world
-        attr.setXYZ(i, p.x, p.y, p.z)
+      const arr = attr.array as Float32Array
+      if (car.trailLen === 0) {
+        for (let i = 0; i < TRAIL; i++) arr.set([car.world.x, car.world.y, car.world.z], i * 3)
+      } else {
+        arr.copyWithin(3, 0, (TRAIL - 1) * 3)
+        arr[0] = car.world.x
+        arr[1] = car.world.y
+        arr[2] = car.world.z
       }
+      car.trailLen = Math.min(TRAIL, car.trailLen + 1)
       attr.needsUpdate = true
-      car.trail.visible = car.history.length > 2
+      car.trail.visible = car.trailLen > 2
       // etiket: arabanın altında
-      const p = car.world.clone().project(this.camera)
+      const p = _proj.copy(car.world).project(this.camera)
       const show = p.z < 1 && car.gone === 0 && w > 0
-      car.label.style.opacity = show ? '1' : '0'
-      if (show) car.label.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h + 16}px) translateX(-50%)`
+      placeLabel(car.label, show, ((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h + 16)
     }
 
     // patlamalar
@@ -534,7 +550,10 @@ export class Vehicles {
     o.traverse((x) => {
       const m = x as THREE.Mesh
       m.geometry?.dispose()
-      ;(m.material as THREE.Material | undefined)?.dispose()
+      const mat = m.material as THREE.SpriteMaterial | undefined
+      // Rozetlerin kendi CanvasTexture'ı da atılır (yoksa her kapanan oturum/terminal GPU'da kalır)
+      if (mat?.map && mat.map !== this.glowTex) mat.map.dispose()
+      mat?.dispose()
     })
     o.removeFromParent()
   }

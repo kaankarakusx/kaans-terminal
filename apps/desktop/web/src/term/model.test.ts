@@ -17,6 +17,19 @@ beforeEach(() => store.clear())
 const sessionsOf = (m: WindowModel) => m.tab ? leaves(m.tab.root).map((l) => l.session) : []
 
 describe('WindowModel', () => {
+  it('a spare window adopts a closed window layout and takes over its index entry', () => {
+    const old = new WindowModel('w-old')
+    old.addTab('s1')
+    old.split('row', 's2')
+    const spare = new WindowModel('w-spare')
+    spare.adopt('w-old')
+    expect(sessionsOf(spare)).toEqual(['s1', 's2'])
+    expect(readIndex()).toEqual(['w-spare'])
+    expect(windowFor('s2')).toBe('w-spare')
+    // Kayıt artık yeni pencerede: eski etiketle açılan model boş başlar
+    expect(new WindowModel('w-old').tabs).toEqual([])
+  })
+
   it('adds tabs at the front and splits the active pane', () => {
     const m = new WindowModel('w1')
     m.addTab('s1')

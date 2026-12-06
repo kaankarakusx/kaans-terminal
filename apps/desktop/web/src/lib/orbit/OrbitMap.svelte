@@ -12,6 +12,7 @@
   import { compact, shortModel } from '../format'
   import { now } from '../now.svelte'
   import { power } from '../power.svelte'
+  import { ui } from '../ui.svelte'
   import { STATUS_LABEL } from '../types'
   import { confirm } from '../dialog.svelte'
   import { openChat, openTerminal } from '../terminals'
@@ -27,6 +28,8 @@
   let host = $state<HTMLDivElement>()
   let minimap = $state<HTMLCanvasElement>()
   let scene: OrbitScene | null = null
+  /** Harita alanı ekranda mı (panel katlanmış/kaydırılmış değil) */
+  let inView = $state(true)
   let hover = $state<(Hit & { x: number; y: number }) | null>(null)
   let cinematic = $state(false)
   let failed = $state(false)
@@ -125,7 +128,12 @@
         else if (e.kind === 'toolError') scene?.bolt(e.session, e.category, true)
       }
     })
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) inView = e.isIntersecting
+    })
+    io.observe(host)
     return () => {
+      io.disconnect()
       off()
       void offExit.then((f) => f())
       scene?.dispose()
@@ -164,6 +172,12 @@
 
   $effect(() => {
     scene?.setPower(power.mode, power.saver)
+  })
+
+  // Tam ekran sayfalar (temalar, ayarlar, sunucular, kod…) haritanın üstünü kaplar: görünmeyen sahne çizilmez.
+  $effect(() => {
+    const covered = ui.themes || ui.board || ui.settings || ui.servers || !!ui.code
+    scene?.setVisible(inView && !covered)
   })
 
   // Çekirdek HUD'u: ortada tools/min; halkalar dıştan içe cache hit, Claude 5 sa, hafta, etkinlik

@@ -37,6 +37,10 @@ pub struct Terminals {
     attachments: Mutex<HashMap<u64, Attachment>>,
     next_attach: AtomicU64,
     next_window: AtomicU64,
+    /// Arka planda hazır bekleyen gizli terminal penceresi: (etiket, sayfası olayları dinliyor mu).
+    /// Yeni WebKit penceresi kurmak (içerik süreci + sayfa yükleme) saniyeler sürebiliyor; açılış isteğinde
+    /// bu pencere oturumu devralıp görünür olur, yerine yenisi hazırlanır.
+    spare: Mutex<Option<(String, bool)>>,
 }
 
 fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -51,6 +55,7 @@ impl Terminals {
             attachments: Mutex::new(HashMap::new()),
             next_attach: AtomicU64::new(1),
             next_window: AtomicU64::new(1),
+            spare: Mutex::new(None),
         }
     }
 
@@ -195,6 +200,8 @@ pub async fn term_attach(
     .await
 }
 
+/// Sırayı korumak için senkron kalır (ana iş parçacığı çağrıları sırayla işler); `Attachment::input`
+/// yalnızca kuyruğa koyduğu için beklemez.
 #[tauri::command]
 pub fn term_input(t: State<'_, Terminals>, attach: u64, data: String) -> Result<(), String> {
     match guard(&t.attachments).get(&attach) {
@@ -223,19 +230,122 @@ pub fn term_detach(t: State<'_, Terminals>, attach: u64) {
 }
 
 /// End Session: oturumu ve alt süreçlerini bitirir.
+/// Sunucu kapalıysa `control()` onu başlatıp 3 sn'ye kadar bekler: ana iş parçacığında çalışmaz.
 #[tauri::command]
-pub fn term_kill(app: AppHandle, t: State<'_, Terminals>, id: String) -> Result<(), String> {
-    t.control(&app)?.kill(&id).map_err(|e| e.to_string())
+pub async fn term_kill(app: AppHandle, id: String) -> Result<(), String> {
+    off_main("term_kill", move || {
+        let t = app.state::<Terminals>();
+        t.control(&app)?.kill(&id).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn term_kill_leftover(app: AppHandle, t: State<'_, Terminals>, pid: u32) -> Result<(), String> {
-    t.control(&app)?
-        .kill_leftover(pid)
+pub async fn term_kill_leftover(app: AppHandle, pid: u32) -> Result<(), String> {
+    off_main("term_kill_leftover", move || {
+        let t = app.state::<Terminals>();
+        t.control(&app)?
+            .kill_leftover(pid)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Yedek pencere oturumu devralsın: `layout` = oturumun daha önce gösterildiği pencerenin kayıtlı düzeni.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Adopt {
+    session: Option<String>,
+    layout: Option<String>,
+}
+
+const EV_ADOPT: &str = "term://adopt";
+/// Yedek pencere, kullanılınca bu kadar sonra yeniden hazırlanır (açılan pencereyle yarışmasın).
+const SPARE_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+fn new_label(t: &Terminals) -> String {
+    let n = t.next_window.fetch_add(1, Ordering::Relaxed);
+    format!("term-{}-{n}", chrono::Utc::now().timestamp_millis())
+}
+
+fn build_window(
+    app: &AppHandle,
+    label: &str,
+    hash: &str,
+    title: Option<String>,
+    visible: bool,
+) -> Result<(), String> {
+    let builder = WebviewWindowBuilder::new(
+        app,
+        label,
+        WebviewUrl::App(format!("index.html#{hash}").into()),
+    )
+    .title(title.unwrap_or_else(|| crate::APP_NAME.into()))
+    .inner_size(1000.0, 640.0)
+    .min_inner_size(420.0, 260.0)
+    .visible(visible)
+    // Pencereler yarı saydam (OZELLIKLER.md §3.4): pencere saydam, zemin sayfada rgba ile boyanır.
+    .transparent(true);
+    // Mac: sistem başlık çubuğu yok; trafik ışıkları pencerenin kendi başlık satırının içinde (TASARIM.md §4.2).
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    crate::watchdog::timed("term_open_window", || builder.build())
+        .map(drop)
         .map_err(|e| e.to_string())
 }
 
+/// Gizli yedek pencereyi (yoksa) `delay` sonra hazırlar.
+pub fn prepare_spare(app: &AppHandle, delay: std::time::Duration) {
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("term-spare".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            let t = app.state::<Terminals>();
+            let label = {
+                let mut spare = guard(&t.spare);
+                if spare.is_some() {
+                    return;
+                }
+                let label = new_label(&t);
+                *spare = Some((label.clone(), false));
+                label
+            };
+            if build_window(&app, &label, &format!("term={label}&spare=1"), None, false).is_err() {
+                guard(&t.spare).take();
+            }
+        });
+}
+
+/// Yedek pencerenin sayfası açıldı ve `term://adopt` dinliyor.
+#[tauri::command]
+pub fn term_spare_ready(window: tauri::WebviewWindow, t: State<'_, Terminals>) {
+    if let Some((label, ready)) = guard(&t.spare).as_mut()
+        && *label == window.label()
+    {
+        *ready = true;
+    }
+}
+
+/// Hazır yedek pencereyi alır (varsa ve hâlâ açıksa).
+fn take_spare(app: &AppHandle, t: &Terminals) -> Option<tauri::WebviewWindow> {
+    let mut spare = guard(&t.spare);
+    match spare.as_ref() {
+        Some((label, true)) => {
+            let w = app.get_webview_window(label);
+            spare.take();
+            w
+        }
+        // Henüz hazırlanıyor: dokunma
+        Some((_, false)) => None,
+        None => None,
+    }
+}
+
 /// Terminal penceresi açar (ya da varsa öne getirir). `session` verilirse o oturum bir sekmede açılır.
+/// `label` verilir ama pencere kapalıysa o pencerenin kayıtlı düzeni yedek pencereye devredilir.
 #[tauri::command]
 pub async fn term_open_window(
     app: AppHandle,
@@ -254,31 +364,32 @@ pub async fn term_open_window(
         let _ = w.set_focus();
         return Ok(l.clone());
     }
-    let label = label.unwrap_or_else(|| {
-        let n = t.next_window.fetch_add(1, Ordering::Relaxed);
-        format!("term-{}-{n}", chrono::Utc::now().timestamp_millis())
-    });
+    if let Some(w) = take_spare(&app, &t) {
+        let l = w.label().to_string();
+        let _ = w.emit_to(
+            l.as_str(),
+            EV_ADOPT,
+            Adopt {
+                session,
+                layout: label,
+            },
+        );
+        if let Some(title) = title {
+            let _ = w.set_title(&title);
+        }
+        let _ = w.show();
+        let _ = w.set_focus();
+        prepare_spare(&app, SPARE_DELAY);
+        return Ok(l);
+    }
+    let label = label.unwrap_or_else(|| new_label(&t));
     let mut hash = format!("term={label}");
     if let Some(s) = &session {
         hash.push_str("&open=");
         hash.push_str(s);
     }
-    let builder = WebviewWindowBuilder::new(
-        &app,
-        &label,
-        WebviewUrl::App(format!("index.html#{hash}").into()),
-    )
-    .title(title.unwrap_or_else(|| crate::APP_NAME.into()))
-    .inner_size(1000.0, 640.0)
-    .min_inner_size(420.0, 260.0)
-    // Pencereler yarı saydam (OZELLIKLER.md §3.4): pencere saydam, zemin sayfada rgba ile boyanır.
-    .transparent(true);
-    // Mac: sistem başlık çubuğu yok; trafik ışıkları pencerenin kendi başlık satırının içinde (TASARIM.md §4.2).
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
-    crate::watchdog::timed("term_open_window", || builder.build()).map_err(|e| e.to_string())?;
+    build_window(&app, &label, &hash, title, true)?;
+    prepare_spare(&app, SPARE_DELAY);
     Ok(label)
 }
 

@@ -34,8 +34,9 @@ const OUT_QUEUE: usize = 512;
 struct Session {
     info: SessionInfo,
     master: Box<dyn MasterPty + Send>,
-    /// PTY girdisi: kilit dışında yazılır (girdiyi okumayan bir süreç sunucuyu kilitlemesin)
-    input: Arc<Mutex<Box<dyn Write + Send>>>,
+    /// PTY girdisi: oturumun kendi yazıcı iş parçacığına gider. Girdiyi okumayan bir süreç yalnızca o
+    /// iş parçacığını bekletir; istemcinin okuma döngüsü (boyut, ayrılma, diğer oturumlar) akmaya devam eder.
+    input: mpsc::Sender<Vec<u8>>,
     child: Box<dyn Child + Send + Sync>,
     scrollback: VecDeque<u8>,
     truncated: bool,
@@ -171,7 +172,8 @@ fn spawn_session(host: &Arc<Mutex<Host>>, spec: CreateSpec) -> io::Result<String
     let child = pty.slave.spawn_command(cmd).map_err(io::Error::other)?;
     drop(pty.slave);
     let reader = pty.master.try_clone_reader().map_err(io::Error::other)?;
-    let input = pty.master.take_writer().map_err(io::Error::other)?;
+    let mut pty_in = pty.master.take_writer().map_err(io::Error::other)?;
+    let (input, inbox) = mpsc::channel::<Vec<u8>>();
 
     let id = {
         let mut h = lock(host);
@@ -195,7 +197,7 @@ fn spawn_session(host: &Arc<Mutex<Host>>, spec: CreateSpec) -> io::Result<String
             Session {
                 info,
                 master: pty.master,
-                input: Arc::new(Mutex::new(input)),
+                input,
                 child,
                 scrollback: VecDeque::new(),
                 truncated: false,
@@ -206,6 +208,21 @@ fn spawn_session(host: &Arc<Mutex<Host>>, spec: CreateSpec) -> io::Result<String
         );
         id
     };
+
+    // Oturum kaldırılınca gönderen düşer ve iş parçacığı biter.
+    thread::Builder::new()
+        .name(format!("pty-in-{id}"))
+        .spawn(move || {
+            for bytes in inbox {
+                if pty_in
+                    .write_all(&bytes)
+                    .and_then(|()| pty_in.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })?;
 
     let host2 = Arc::clone(host);
     let sid = id.clone();
@@ -468,11 +485,8 @@ fn serve_client(host: Arc<Mutex<Host>>, conn: Stream) {
             break;
         }
         if kind == INPUT {
-            let input = lock(&host).sessions.get(&id).map(|s| Arc::clone(&s.input));
-            if let Some(input) = input {
-                let mut w = input.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = w.write_all(&payload);
-                let _ = w.flush();
+            if let Some(s) = lock(&host).sessions.get(&id) {
+                let _ = s.input.send(payload);
             }
             continue;
         }

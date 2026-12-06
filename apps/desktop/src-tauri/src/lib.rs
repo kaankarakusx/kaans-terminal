@@ -49,6 +49,36 @@ const AGENTS_POLL: Duration = Duration::from_secs(3);
 /// Rust → sayfa olay adları (web/src/lib/engine.svelte.ts ve power.svelte.ts ile aynı).
 pub const EV_STATE: &str = "engine://state";
 pub const EV_EVENTS: &str = "engine://events";
+/// Yalnızca oturum listesi: terminal pencereleri tam snapshot yerine bunu dinler.
+pub const EV_SESSIONS: &str = "engine://sessions";
+/// İçerik değişmese de bu aralıkla yine gönderilir (yeni açılan dinleyiciler, güvence).
+const EMIT_KEEPALIVE: Duration = Duration::from_secs(10);
+
+/// Aynı içeriği her saniye yeniden göndermemek için. Her `emit` dinleyen her pencerede ana iş
+/// parçacığında bir `evaluateJavaScript` demek; donma örneklerinde ana iş parçacığının yarısı buradaydı.
+#[derive(Default)]
+struct EmitGate {
+    last: Option<(u64, Instant)>,
+}
+
+impl EmitGate {
+    fn due(&mut self, fingerprint: u64) -> bool {
+        let due = self
+            .last
+            .is_none_or(|(fp, at)| fp != fingerprint || at.elapsed() >= EMIT_KEEPALIVE);
+        if due {
+            self.last = Some((fingerprint, Instant::now()));
+        }
+        due
+    }
+}
+
+fn fingerprint<T: Serialize>(value: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_vec(value).unwrap_or_default().hash(&mut h);
+    h.finish()
+}
 pub const EV_POWER: &str = "power://state";
 
 #[derive(Default)]
@@ -622,6 +652,8 @@ fn run_engine(
     }
     let mut last_activity: Option<Instant> = None;
     let uid = procs::current_uid();
+    let mut state_gate = EmitGate::default();
+    let mut sessions_gate = EmitGate::default();
     loop {
         watchdog::beat("engine", true);
         // Ayarlarda Claude profili değişti: engine o profilin klasörüyle sıfırdan kurulur (gün değişimi gibi).
@@ -688,7 +720,7 @@ fn run_engine(
             );
             engine.set_runaways(list);
         }
-        let (snapshot, events) = engine.tick(chrono::Local::now(), &proc::is_alive_since);
+        let (mut snapshot, events) = engine.tick(chrono::Local::now(), &proc::is_alive_since);
 
         let power = match last_power {
             Some((at, p)) if at.elapsed() < POWER_POLL => p,
@@ -711,7 +743,16 @@ fn run_engine(
                 s.events = engine.recent_events();
             }
         }
-        let _ = app.emit(EV_STATE, &snapshot);
+        // Zaman damgası her turda değişir; içerik karşılaştırmasına girmez.
+        let generated_at = std::mem::take(&mut snapshot.generated_at);
+        let state_fp = fingerprint(&snapshot);
+        snapshot.generated_at = generated_at;
+        if state_gate.due(state_fp) {
+            let _ = app.emit(EV_STATE, &snapshot);
+        }
+        if sessions_gate.due(fingerprint(&snapshot.sessions)) {
+            let _ = app.emit(EV_SESSIONS, &snapshot.sessions);
+        }
         if !events.is_empty() {
             let _ = app.emit(EV_EVENTS, &events);
         }
@@ -892,6 +933,7 @@ pub fn run() {
             term::term_detach,
             term::term_kill,
             term::term_kill_leftover,
+            term::term_spare_ready,
             term::term_open_window,
             term::open_path,
             term::focus_external,
@@ -992,6 +1034,8 @@ pub fn run() {
             std::thread::Builder::new()
                 .name("ledger".into())
                 .spawn(move || run_ledger(handle, tx))?;
+            // İlk terminal penceresi beklemeden açılsın: açılış yükü geçince gizli bir yedek hazırlanır.
+            term::prepare_spare(app.handle(), std::time::Duration::from_secs(4));
             Ok(())
         })
         .run(tauri::generate_context!())

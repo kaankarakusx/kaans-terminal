@@ -46,6 +46,15 @@ function demoState(): TermState {
 
 // ───────────────────────── API ─────────────────────────
 
+/** Gizli yedek terminal penceresi `term://adopt` dinlemeye başladı. */
+export async function spareReady(): Promise<void> {
+  if (!inTauri) return
+  await invoke('term_spare_ready')
+}
+
+/** Yedek pencereye devredilen oturum ve (varsa) devralınacak pencere düzeni. */
+export type Adopt = { session: string | null; layout: string | null }
+
 export async function termState(): Promise<TermState> {
   if (!inTauri) return demoState()
   return invoke<TermState>('term_state')

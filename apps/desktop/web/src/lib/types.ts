@@ -224,6 +224,8 @@ export interface EngineEvent {
   target: string | null
   id: string | null
   subagent: boolean
+  /** Sayfanın verdiği artan sıra numarası (Rust'ta yok): listelerde kararlı anahtar. */
+  seq?: number
 }
 
 export const STATUS_LABEL: Record<Status, string> = {

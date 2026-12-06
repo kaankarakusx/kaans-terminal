@@ -8,12 +8,19 @@ use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// Bir `read_new` çağrısında okunan en fazla bayt. İlk açılışta ya da gün değişiminde yüzlerce MB'lık bir
+/// transcript tek seferde belleğe alınmaz (dosya + satır kopyası = boyutun 2–3 katı); çağıran `has_more`
+/// bitene kadar parça parça okur.
+pub const READ_CHUNK: u64 = 8 * 1024 * 1024;
+
 /// Son okunan bayt konumundan devam eden okuyucu. Yarım kalan satır bir sonraki okumaya saklanır.
 pub struct Tail {
     path: PathBuf,
     offset: u64,
     partial: Vec<u8>,
     mtime: Option<SystemTime>,
+    /// Son okumada dosyanın sonuna ulaşılmadı
+    more: bool,
 }
 
 impl Tail {
@@ -23,7 +30,13 @@ impl Tail {
             offset: 0,
             partial: Vec::new(),
             mtime: None,
+            more: false,
         }
+    }
+
+    /// Son `read_new` dosyanın sonuna ulaşmadı: hemen yeniden çağrılmalı.
+    pub fn has_more(&self) -> bool {
+        self.more
     }
 
     pub fn path(&self) -> &Path {
@@ -46,8 +59,9 @@ impl Tail {
         let mut file = File::open(&self.path)?;
         file.seek(SeekFrom::Start(self.offset))?;
         let mut buf = Vec::new();
-        file.read_to_end(&mut buf)?;
+        file.take(READ_CHUNK).read_to_end(&mut buf)?;
         self.offset += buf.len() as u64;
+        self.more = buf.len() as u64 == READ_CHUNK && self.offset < meta.len();
 
         self.partial.extend_from_slice(&buf);
         let Some(last_nl) = self.partial.iter().rposition(|&b| b == b'\n') else {
@@ -336,6 +350,31 @@ mod tests {
         f.write_all("2,\"ğ\":1}\n".as_bytes()).unwrap();
         f.flush().unwrap();
         assert_eq!(t.read_new().unwrap(), vec!["{\"b\":2,\"ğ\":1}"]);
+    }
+
+    #[test]
+    fn big_files_are_read_in_chunks_without_losing_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("t.jsonl");
+        // Parça sınırı satır ortasına düşsün diye 1000 baytlık satırlar (READ_CHUNK'a tam bölünmez)
+        let line = format!("{}\n", "x".repeat(999));
+        let n = usize::try_from(READ_CHUNK).unwrap() * 2 / line.len() + 3;
+        std::fs::write(&p, line.repeat(n)).unwrap();
+        let mut t = Tail::new(p.clone());
+        let mut got = 0;
+        let mut reads = 0;
+        loop {
+            let lines = t.read_new().unwrap();
+            reads += 1;
+            assert!(lines.iter().all(|l| l.len() == 999));
+            got += lines.len();
+            if !t.has_more() {
+                break;
+            }
+        }
+        assert_eq!(got, n);
+        assert_eq!(reads, 3);
+        assert!(t.read_new().unwrap().is_empty());
     }
 
     #[test]

@@ -90,6 +90,25 @@ export class WindowModel {
     }
   }
 
+  /**
+   * Başka bir pencerenin kayıtlı düzenini (sekmeler, bölmeler) devralır; o kayıt silinir. Kapalı bir pencerenin
+   * oturumu açılırken hazır yedek pencere bu düzenle görünür olur.
+   */
+  adopt(label: string) {
+    if (label === this.label) return
+    const saved = readWindow(label)
+    if (!saved) return
+    try {
+      localStorage.removeItem(winKey(label))
+      localStorage.setItem(INDEX_KEY, JSON.stringify(readIndex().filter((l) => l !== label)))
+    } catch {
+      /* yok say */
+    }
+    this.tabs = saved.tabs
+    this.activeTab = Math.min(saved.activeTab, Math.max(0, saved.tabs.length - 1))
+    this.save()
+  }
+
   save() {
     try {
       if (this.tabs.length) {

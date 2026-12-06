@@ -21,6 +21,8 @@
 
   const params = new URLSearchParams(location.hash.slice(1))
   const winLabel = params.get('term') ?? 'term-demo'
+  /** Arka planda gizli hazır bekleyen pencere: oturumu `term://adopt` ile alıp görünür olur. */
+  const spare = inTauri && params.get('spare') === '1'
   const model = new WindowModel(winLabel)
 
   let hostSessions = $state<api.SessionInfo[]>([])
@@ -37,7 +39,7 @@
   const byId = $derived(new Map(hostSessions.map((s) => [s.id, s])))
   const active = $derived(model.activePane)
   const activeSession = $derived(active ? byId.get(active.session) : undefined)
-  const chat = $derived(active ? engine.snapshot?.sessions.find((s) => s.terminal === active.session) : undefined)
+  const chat = $derived(active ? engine.sessions.find((s) => s.terminal === active.session) : undefined)
 
   // Başlık rozeti: durum ve süresi (çalışıyorsa turun, bekliyorsa beklemenin ne kadardır sürdüğü).
   type State = 'busy' | 'waiting' | 'idle' | 'ended' | 'running' | 'shell'
@@ -99,7 +101,7 @@
     if (chat) return chat
     const cwd = activeSession?.cwd
     if (!cwd) return undefined
-    return engine.snapshot?.sessions
+    return engine.sessions
       .filter((x) => norm(x.cwd) === norm(cwd))
       .reduce<SessionView | undefined>((best, x) => (!best || x.lastActivity > best.lastActivity ? x : best), undefined)
   })
@@ -128,7 +130,7 @@
   }
 
   function sessionTitle(id: string): { title: string; busy: boolean; chat: boolean } {
-    const c = engine.snapshot?.sessions.find((s) => s.terminal === id)
+    const c = engine.sessions.find((s) => s.terminal === id)
     if (c) return { title: c.title, busy: c.status === 'busy', chat: true }
     const s = byId.get(id)
     if (!s) return { title: 'terminal', busy: false, chat: false }
@@ -383,7 +385,7 @@
   // ───────────────────────── yaşam döngüsü ─────────────────────────
 
   onMount(() => {
-    void engine.start()
+    void engine.start({ sessionsOnly: true })
     const offs: (() => void)[] = []
     const open = (session: string) => {
       if (!session) return
@@ -399,11 +401,13 @@
       }
       const want = params.get('open')
       if (want) open(want)
-      if (!model.tabs.length) {
-        if (inTauri) return closeWindow()
-        model.addTab(await api.createTerminal(null))
+      if (!spare) {
+        if (!model.tabs.length) {
+          if (inTauri) return closeWindow()
+          model.addTab(await api.createTerminal(null))
+        }
+        ready = true
       }
-      ready = true
       offs.push(await api.onSessions((s) => (hostSessions = s.sessions)))
       offs.push(
         await api.onExit((id) => {
@@ -423,6 +427,22 @@
             panes.get(active.id)?.term.paste(quoted.join(' ') + ' ')
           }),
         )
+      }
+      if (spare) {
+        offs.push(
+          await getCurrentWebviewWindow().listen<api.Adopt>('term://adopt', async (e) => {
+            const { session, layout } = e.payload
+            if (layout) {
+              model.adopt(layout)
+              const alive = new Set(hostSessions.map((s) => s.id))
+              for (const s of model.sessions()) if (!alive.has(s)) model.dropSession(s)
+            }
+            if (session) open(session)
+            if (!model.tabs.length) return closeWindow()
+            ready = true
+          }),
+        )
+        await api.spareReady()
       }
     })()
     return () => offs.forEach((f) => f())

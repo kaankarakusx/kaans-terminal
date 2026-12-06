@@ -14,7 +14,7 @@
 
 <Panel tag="session.log" id="session.log" meta="{rows.length} events">
   <div class="log">
-    {#each rows as e, i (i + ':' + e.ts + ':' + (e.id ?? e.kind))}
+    {#each rows as e (e.seq)}
       {@const s = engine.sessionsById.get(e.session)}
       {@const failed = e.id != null && engine.failed.has(e.id)}
       <div class="row" class:reply={e.kind === 'reply'} class:prompt={e.kind === 'prompt'}>

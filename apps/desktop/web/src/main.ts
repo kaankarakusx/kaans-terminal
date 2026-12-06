@@ -3,9 +3,6 @@ import './app.css'
 // İmza tema yazı tipi (SIL OFL 1.1, pakette): yalnızca imza tema etiketlerde kullanınca yüklenir
 import '@fontsource/space-grotesk/700.css'
 import './themes/signature.css'
-import App from './App.svelte'
-import TermApp from './term/TermApp.svelte'
-import ChatApp from './chat/ChatApp.svelte'
 import { applyTokens } from './themes/apply'
 import { deriveTheme } from './themes/derive'
 import { themes } from './themes/store.svelte'
@@ -25,8 +22,11 @@ const isTerm = location.hash.startsWith('#term=')
 const isChat = location.hash.startsWith('#chat=')
 // Terminal ve sohbet pencereleri saydamdır (zemini kendileri boyar).
 if (isTerm || isChat) document.documentElement.classList.add('term-window')
-const app = mount(isTerm ? TermApp : isChat ? ChatApp : App, {
-  target: document.getElementById('app')!,
-})
-
-export default app
+// Her pencere yalnızca kendi kökünü yükler: terminal penceresi ana panelin kodunu (three.js, paneller,
+// sayfalar) indirip ayrıştırmaz. Yeni pencere açılışını en çok bu yavaşlatıyordu.
+const root = isTerm
+  ? import('./term/TermApp.svelte')
+  : isChat
+    ? import('./chat/ChatApp.svelte')
+    : import('./App.svelte')
+void root.then(({ default: Root }) => mount(Root, { target: document.getElementById('app')! }))

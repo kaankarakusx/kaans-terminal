@@ -8,7 +8,7 @@
 <footer class="ticker">
   <span class="tag">tool.stream</span>
   <div class="squares">
-    {#each tools as e, i (i + ':' + e.id)}
+    {#each tools as e (e.seq)}
       <i
         style:background={e.id && engine.failed.has(e.id) ? 'var(--red)' : `var(--cat-${e.category ?? 'other'})`}
         title="{e.tool} {e.target ?? ''}"

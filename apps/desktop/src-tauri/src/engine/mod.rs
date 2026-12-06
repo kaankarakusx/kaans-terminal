@@ -897,274 +897,282 @@ impl Engine {
             if let Some(sub) = t.sub.as_mut() {
                 refresh_meta(sub);
             }
-            let Ok(lines) = t.tail.read_new() else {
-                continue;
-            };
-            let Some(card) = cards.get_mut(&t.card) else {
-                continue;
-            };
             let is_main = t.sub.is_none();
             let is_codex = t.codex;
+            // Büyük dosya parça parça (READ_CHUNK) okunur; hepsi bu turda işlenir.
+            while let Ok(lines) = t.tail.read_new() {
+                let more = t.tail.has_more();
+                let Some(card) = cards.get_mut(&t.card) else {
+                    break;
+                };
 
-            for raw in lines {
-                let parsed = if is_codex {
-                    codex::parse_line(&raw)
-                } else {
-                    parse_line(&raw)
-                };
-                let Some(line) = parsed else {
-                    continue;
-                };
-                if let Some(uuid) = &line.uuid
-                    && !seen_uuids.insert(uuid.clone())
-                {
-                    continue;
-                }
-                let ts_ms = line.ts.map(|t| t.timestamp_millis());
-                let today = line.ts.is_some_and(|t| t.date_naive() == day);
-                let ev_ts = ts_ms.unwrap_or(now_ms);
-                let in_window = now_ms - ev_ts < RATE_WINDOW_MS;
-                if let Some(ms) = ts_ms {
-                    if t.first_ts_ms == 0 {
-                        t.first_ts_ms = ms;
+                for raw in lines {
+                    let parsed = if is_codex {
+                        codex::parse_line(&raw)
+                    } else {
+                        parse_line(&raw)
+                    };
+                    let Some(line) = parsed else {
+                        continue;
+                    };
+                    if let Some(uuid) = &line.uuid
+                        && !seen_uuids.insert(uuid.clone())
+                    {
+                        continue;
                     }
-                    t.last_ts_ms = t.last_ts_ms.max(ms);
-                    card.last_activity_ms = card.last_activity_ms.max(ms);
-                }
-                if card.cwd.is_empty()
-                    && let Some(cwd) = &line.cwd
-                {
-                    card.cwd.clone_from(cwd);
-                }
-                if is_main && line.effort.is_some() {
-                    card.effort.clone_from(&line.effort);
-                }
-                if is_main && card.entrypoint.is_none() {
-                    card.entrypoint.clone_from(&line.entrypoint);
-                }
-
-                let mut emit = |e: EngineEvent| {
-                    if today {
-                        ring.push_back(e.clone());
-                        if ring.len() > RING_SIZE {
-                            ring.pop_front();
+                    let ts_ms = line.ts.map(|t| t.timestamp_millis());
+                    let today = line.ts.is_some_and(|t| t.date_naive() == day);
+                    let ev_ts = ts_ms.unwrap_or(now_ms);
+                    let in_window = now_ms - ev_ts < RATE_WINDOW_MS;
+                    if let Some(ms) = ts_ms {
+                        if t.first_ts_ms == 0 {
+                            t.first_ts_ms = ms;
                         }
-                        events.push(e);
+                        t.last_ts_ms = t.last_ts_ms.max(ms);
+                        card.last_activity_ms = card.last_activity_ms.max(ms);
                     }
-                };
-                let event = |kind, tool: Option<String>, category, target, id| EngineEvent {
-                    ts: ev_ts,
-                    session: t.card.clone(),
-                    kind,
-                    tool,
-                    category,
-                    target,
-                    id,
-                    subagent: !is_main,
-                };
+                    if card.cwd.is_empty()
+                        && let Some(cwd) = &line.cwd
+                    {
+                        card.cwd.clone_from(cwd);
+                    }
+                    if is_main && line.effort.is_some() {
+                        card.effort.clone_from(&line.effort);
+                    }
+                    if is_main && card.entrypoint.is_none() {
+                        card.entrypoint.clone_from(&line.entrypoint);
+                    }
 
-                for item in line.items {
-                    match item {
-                        Item::Title(x) if is_main => card.title = Some(clean(&x, 80)),
-                        Item::LastPrompt(x) if is_main => {
-                            card.last_prompt = Some(clean(&x, PROMPT_MAX));
-                        }
-                        Item::Prompt(x) if is_main => {
-                            card.reply_open = false;
-                            card.turn_started_ms = ev_ts;
-                            // Codex'te başlık yok: ilk prompt başlık olur.
-                            if is_codex && card.title.is_none() {
-                                card.title = Some(clean(&x, 60));
+                    let mut emit = |e: EngineEvent| {
+                        if today {
+                            ring.push_back(e.clone());
+                            if ring.len() > RING_SIZE {
+                                ring.pop_front();
                             }
-                            let text = clean(&x, PROMPT_MAX);
-                            card.last_prompt = Some(text.clone());
-                            if today {
-                                card.stats.prompts += 1;
-                            }
-                            emit(event(EventKind::Prompt, None, None, Some(text), None));
+                            events.push(e);
                         }
-                        Item::ToolUse { id, name, input } => {
-                            if is_main {
+                    };
+                    let event = |kind, tool: Option<String>, category, target, id| EngineEvent {
+                        ts: ev_ts,
+                        session: t.card.clone(),
+                        kind,
+                        tool,
+                        category,
+                        target,
+                        id,
+                        subagent: !is_main,
+                    };
+
+                    for item in line.items {
+                        match item {
+                            Item::Title(x) if is_main => card.title = Some(clean(&x, 80)),
+                            Item::LastPrompt(x) if is_main => {
+                                card.last_prompt = Some(clean(&x, PROMPT_MAX));
+                            }
+                            Item::Prompt(x) if is_main => {
                                 card.reply_open = false;
-                            }
-                            let cat = tools::category(&name);
-                            t.pending.insert(id.clone(), name.clone());
-                            match t.sub.as_mut() {
-                                Some(sub) => sub.last_tool = Some(name.clone()),
-                                None => card.last_tool = Some(name.clone()),
-                            }
-                            if today {
-                                let s = &mut card.stats;
-                                *s.tools.entry(cat).or_default() += 1;
-                                s.tool_calls += 1;
-                                if cat == "web" {
-                                    s.web_calls += 1;
+                                card.turn_started_ms = ev_ts;
+                                // Codex'te başlık yok: ilk prompt başlık olur.
+                                if is_codex && card.title.is_none() {
+                                    card.title = Some(clean(&x, 60));
                                 }
-                                if let Some(fp) = tools::file_path(&name, &input) {
-                                    let write = tools::is_write(&name);
-                                    let f = files.entry(fp.clone()).or_default();
-                                    if write {
-                                        f.writes += 1;
-                                    } else {
-                                        f.reads += 1;
+                                let text = clean(&x, PROMPT_MAX);
+                                card.last_prompt = Some(text.clone());
+                                if today {
+                                    card.stats.prompts += 1;
+                                }
+                                emit(event(EventKind::Prompt, None, None, Some(text), None));
+                            }
+                            Item::ToolUse { id, name, input } => {
+                                if is_main {
+                                    card.reply_open = false;
+                                }
+                                let cat = tools::category(&name);
+                                t.pending.insert(id.clone(), name.clone());
+                                match t.sub.as_mut() {
+                                    Some(sub) => sub.last_tool = Some(name.clone()),
+                                    None => card.last_tool = Some(name.clone()),
+                                }
+                                if today {
+                                    let s = &mut card.stats;
+                                    *s.tools.entry(cat).or_default() += 1;
+                                    s.tool_calls += 1;
+                                    if cat == "web" {
+                                        s.web_calls += 1;
                                     }
-                                    f.last = f.last.max(ev_ts);
-                                    if !f.cards.contains(&t.card) {
-                                        f.cards.push(t.card.clone());
-                                    }
-                                    if write && now_ms - ev_ts < SAME_FILE_WINDOW_MS {
-                                        writes.push_back((ev_ts, fp.clone(), t.card.clone()));
-                                    }
-                                    if write {
-                                        s.files_edited.insert(fp);
-                                    } else {
-                                        s.files_read.insert(fp);
-                                    }
-                                }
-                                if matches!(cat, "web" | "browser") {
-                                    let kind = match name.as_str() {
-                                        "WebSearch" | "search_web" => "search",
-                                        _ if cat == "browser" => "browser",
-                                        _ => "fetch",
-                                    };
-                                    if let Some(target) = tools::target(&name, &input) {
-                                        web.push_front(WebItem {
-                                            ts: ev_ts,
-                                            session: t.card.clone(),
-                                            kind,
-                                            target: clean(&target, TARGET_MAX),
-                                            subagent: !is_main,
-                                        });
-                                        web.truncate(WEB_FEED_SIZE);
-                                    }
-                                }
-                                if in_window {
-                                    recent_tools.push_back(ev_ts);
-                                }
-                                if now_ms - ev_ts < ACTIVITY_WINDOW_MS {
-                                    card.activity.push_back(ev_ts);
-                                }
-                            }
-                            let target =
-                                tools::target(&name, &input).map(|x| clean(&x, TARGET_MAX));
-                            emit(event(
-                                EventKind::Tool,
-                                Some(name),
-                                Some(cat),
-                                target,
-                                Some(id),
-                            ));
-                        }
-                        Item::ToolResult { id, is_error } => {
-                            let name = t.pending.remove(&id);
-                            if today {
-                                card.stats.tool_results += 1;
-                                if is_error {
-                                    card.stats.tool_errors += 1;
-                                }
-                            }
-                            if is_error {
-                                let cat = name.as_deref().map(tools::category);
-                                emit(event(EventKind::ToolError, name, cat, None, Some(id)));
-                            }
-                        }
-                        Item::Reply(x) if is_main => {
-                            const MAX_REPLY: usize = 256 * 1024;
-                            if card.reply_open {
-                                card.last_reply.push_str("\n\n");
-                                card.last_reply.push_str(&x);
-                            } else {
-                                card.last_reply.clone_from(&x);
-                            }
-                            if card.last_reply.len() > MAX_REPLY {
-                                let mut cut = card.last_reply.len() - MAX_REPLY;
-                                while !card.last_reply.is_char_boundary(cut) {
-                                    cut += 1;
-                                }
-                                card.last_reply.drain(..cut);
-                            }
-                            card.reply_open = true;
-                            replies_dirty.insert(t.card.clone());
-                            emit(event(
-                                EventKind::Reply,
-                                None,
-                                None,
-                                Some(clean(&x, TARGET_MAX)),
-                                None,
-                            ));
-                        }
-                        Item::Usage {
-                            msg_id,
-                            model,
-                            tokens,
-                        } => {
-                            let prev = t.usage_seen.get(&msg_id).copied().unwrap_or_default();
-                            let merged = prev.max(tokens);
-                            let delta = merged.saturating_sub(prev);
-                            t.usage_seen.insert(msg_id, merged);
-                            if today && is_codex {
-                                // Codex token'ları sayılır ama fiyatlandırılmaz.
-                                let s = &mut card.stats;
-                                s.tokens += delta;
-                                if in_window && delta.total() > 0 {
-                                    recent_tokens.push_back((ev_ts, delta.total()));
-                                }
-                                let m = card.model.clone().unwrap_or_else(|| "codex".into());
-                                s.by_model.entry(m).or_default().add(&Entry {
-                                    tokens: delta,
-                                    cost: 0.0,
-                                });
-                            } else if today {
-                                let s = &mut card.stats;
-                                s.tokens += delta;
-                                if in_window && delta.total() > 0 {
-                                    recent_tokens.push_back((ev_ts, delta.total()));
-                                }
-                                // Uzun bağlam eşiği istemin boyutuna bakar; iki taraf aynı bağlamla fiyatlanır.
-                                let ctx = merged.context();
-                                match (
-                                    prices.cost(&model, &merged, ctx),
-                                    prices.cost(&model, &prev, ctx),
-                                ) {
-                                    (Some(now_cost), Some(before)) => {
-                                        let usd = (now_cost - before).max(0.0);
-                                        s.cost += usd;
-                                        s.by_model.entry(model.clone()).or_default().add(&Entry {
-                                            tokens: delta,
-                                            cost: usd,
-                                        });
-                                        s.savings +=
-                                            prices.cache_savings(&model, &delta).unwrap_or(0.0);
-                                        if usd > 0.0 && now_ms - ev_ts < BURN_WINDOW_MS {
-                                            recent_cost.push_back((ev_ts, usd));
+                                    if let Some(fp) = tools::file_path(&name, &input) {
+                                        let write = tools::is_write(&name);
+                                        let f = files.entry(fp.clone()).or_default();
+                                        if write {
+                                            f.writes += 1;
+                                        } else {
+                                            f.reads += 1;
+                                        }
+                                        f.last = f.last.max(ev_ts);
+                                        if !f.cards.contains(&t.card) {
+                                            f.cards.push(t.card.clone());
+                                        }
+                                        if write && now_ms - ev_ts < SAME_FILE_WINDOW_MS {
+                                            writes.push_back((ev_ts, fp.clone(), t.card.clone()));
+                                        }
+                                        if write {
+                                            s.files_edited.insert(fp);
+                                        } else {
+                                            s.files_read.insert(fp);
                                         }
                                     }
-                                    _ => {
-                                        s.unpriced |= delta.total() > 0;
-                                        s.by_model.entry(model.clone()).or_default().add(&Entry {
-                                            tokens: delta,
-                                            cost: 0.0,
-                                        });
+                                    if matches!(cat, "web" | "browser") {
+                                        let kind = match name.as_str() {
+                                            "WebSearch" | "search_web" => "search",
+                                            _ if cat == "browser" => "browser",
+                                            _ => "fetch",
+                                        };
+                                        if let Some(target) = tools::target(&name, &input) {
+                                            web.push_front(WebItem {
+                                                ts: ev_ts,
+                                                session: t.card.clone(),
+                                                kind,
+                                                target: clean(&target, TARGET_MAX),
+                                                subagent: !is_main,
+                                            });
+                                            web.truncate(WEB_FEED_SIZE);
+                                        }
+                                    }
+                                    if in_window {
+                                        recent_tools.push_back(ev_ts);
+                                    }
+                                    if now_ms - ev_ts < ACTIVITY_WINDOW_MS {
+                                        card.activity.push_back(ev_ts);
                                     }
                                 }
+                                let target =
+                                    tools::target(&name, &input).map(|x| clean(&x, TARGET_MAX));
+                                emit(event(
+                                    EventKind::Tool,
+                                    Some(name),
+                                    Some(cat),
+                                    target,
+                                    Some(id),
+                                ));
                             }
-                            if is_main && !is_codex {
-                                card.model = Some(model);
-                                card.context_tokens = merged.context();
+                            Item::ToolResult { id, is_error } => {
+                                let name = t.pending.remove(&id);
+                                if today {
+                                    card.stats.tool_results += 1;
+                                    if is_error {
+                                        card.stats.tool_errors += 1;
+                                    }
+                                }
+                                if is_error {
+                                    let cat = name.as_deref().map(tools::category);
+                                    emit(event(EventKind::ToolError, name, cat, None, Some(id)));
+                                }
                             }
+                            Item::Reply(x) if is_main => {
+                                const MAX_REPLY: usize = 256 * 1024;
+                                if card.reply_open {
+                                    card.last_reply.push_str("\n\n");
+                                    card.last_reply.push_str(&x);
+                                } else {
+                                    card.last_reply.clone_from(&x);
+                                }
+                                if card.last_reply.len() > MAX_REPLY {
+                                    let mut cut = card.last_reply.len() - MAX_REPLY;
+                                    while !card.last_reply.is_char_boundary(cut) {
+                                        cut += 1;
+                                    }
+                                    card.last_reply.drain(..cut);
+                                }
+                                card.reply_open = true;
+                                replies_dirty.insert(t.card.clone());
+                                emit(event(
+                                    EventKind::Reply,
+                                    None,
+                                    None,
+                                    Some(clean(&x, TARGET_MAX)),
+                                    None,
+                                ));
+                            }
+                            Item::Usage {
+                                msg_id,
+                                model,
+                                tokens,
+                            } => {
+                                let prev = t.usage_seen.get(&msg_id).copied().unwrap_or_default();
+                                let merged = prev.max(tokens);
+                                let delta = merged.saturating_sub(prev);
+                                t.usage_seen.insert(msg_id, merged);
+                                if today && is_codex {
+                                    // Codex token'ları sayılır ama fiyatlandırılmaz.
+                                    let s = &mut card.stats;
+                                    s.tokens += delta;
+                                    if in_window && delta.total() > 0 {
+                                        recent_tokens.push_back((ev_ts, delta.total()));
+                                    }
+                                    let m = card.model.clone().unwrap_or_else(|| "codex".into());
+                                    s.by_model.entry(m).or_default().add(&Entry {
+                                        tokens: delta,
+                                        cost: 0.0,
+                                    });
+                                } else if today {
+                                    let s = &mut card.stats;
+                                    s.tokens += delta;
+                                    if in_window && delta.total() > 0 {
+                                        recent_tokens.push_back((ev_ts, delta.total()));
+                                    }
+                                    // Uzun bağlam eşiği istemin boyutuna bakar; iki taraf aynı bağlamla fiyatlanır.
+                                    let ctx = merged.context();
+                                    match (
+                                        prices.cost(&model, &merged, ctx),
+                                        prices.cost(&model, &prev, ctx),
+                                    ) {
+                                        (Some(now_cost), Some(before)) => {
+                                            let usd = (now_cost - before).max(0.0);
+                                            s.cost += usd;
+                                            s.by_model.entry(model.clone()).or_default().add(
+                                                &Entry {
+                                                    tokens: delta,
+                                                    cost: usd,
+                                                },
+                                            );
+                                            s.savings +=
+                                                prices.cache_savings(&model, &delta).unwrap_or(0.0);
+                                            if usd > 0.0 && now_ms - ev_ts < BURN_WINDOW_MS {
+                                                recent_cost.push_back((ev_ts, usd));
+                                            }
+                                        }
+                                        _ => {
+                                            s.unpriced |= delta.total() > 0;
+                                            s.by_model.entry(model.clone()).or_default().add(
+                                                &Entry {
+                                                    tokens: delta,
+                                                    cost: 0.0,
+                                                },
+                                            );
+                                        }
+                                    }
+                                }
+                                if is_main && !is_codex {
+                                    card.model = Some(model);
+                                    card.context_tokens = merged.context();
+                                }
+                            }
+                            Item::Session { cwd, .. } if !cwd.is_empty() => card.cwd = cwd,
+                            Item::Model(m) => card.model = Some(m),
+                            Item::TurnStart => card.turn_open = true,
+                            Item::TurnEnd => {
+                                card.turn_open = false;
+                                t.pending.clear();
+                            }
+                            Item::ContextWindow(w) => card.window = Some(w),
+                            Item::ContextTokens(n) => card.context_tokens = n,
+                            Item::Limits(l) => card.limits = Some((ev_ts, l)),
+                            _ => {}
                         }
-                        Item::Session { cwd, .. } if !cwd.is_empty() => card.cwd = cwd,
-                        Item::Model(m) => card.model = Some(m),
-                        Item::TurnStart => card.turn_open = true,
-                        Item::TurnEnd => {
-                            card.turn_open = false;
-                            t.pending.clear();
-                        }
-                        Item::ContextWindow(w) => card.window = Some(w),
-                        Item::ContextTokens(n) => card.context_tokens = n,
-                        Item::Limits(l) => card.limits = Some((ev_ts, l)),
-                        _ => {}
                     }
+                }
+                if !more {
+                    break;
                 }
             }
         }
@@ -1211,6 +1219,9 @@ impl Engine {
     }
 
     fn snapshot(&self, now_ms: i64, alive: &dyn Fn(u32, Option<i64>) -> bool) -> Snapshot {
+        // Soy ağacı sorguları bu tur boyunca önbellekli
+        let parents = crate::procs::Parents::default();
+        let is_descendant = |pid: u32, ancestor: u32| parents.is_descendant(pid, ancestor);
         let start_of_day = Local
             .from_local_datetime(&self.day.and_hms_opt(0, 0, 0).unwrap_or_default())
             .earliest()
@@ -1690,24 +1701,6 @@ impl Engine {
             daily,
         }
     }
-}
-
-/// `pid`, `ancestor`'ın torunu mu (en fazla 12 kuşak yukarı bakılır).
-fn is_descendant(pid: u32, ancestor: u32) -> bool {
-    let mut cur = pid;
-    for _ in 0..12 {
-        let Some(p) = crate::procs::info(cur) else {
-            return false;
-        };
-        if p.ppid == ancestor {
-            return true;
-        }
-        if p.ppid <= 1 || p.ppid == cur {
-            return false;
-        }
-        cur = p.ppid;
-    }
-    false
 }
 
 /// Alt ajanın `.meta.json` dosyasını (değiştiyse) yeniden okur.
