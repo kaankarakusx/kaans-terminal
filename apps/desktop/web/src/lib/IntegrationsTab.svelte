@@ -15,6 +15,7 @@
     notes: string[]
     /** Başka bir uygulama kopyasına işaret ediyor: o kopyanın komutu */
     otherCopy: string | null
+    otherCopyMissing: boolean
     devBuild: boolean
   }
 
@@ -64,6 +65,7 @@
           enabled: i.enabled,
           error: i.error,
           otherCopy: i.otherCopy ?? null,
+          otherCopyMissing: !!i.otherCopyMissing,
           devBuild: i.devBuild,
           notes: [
             ...(i.chained && i.id === 'claude-statusline' ? [`chained: ${i.chained}`] : []),
@@ -76,6 +78,7 @@
           enabled: s.enabled,
           error: s.error,
           otherCopy: null,
+          otherCopyMissing: false,
           devBuild: false,
           notes: [
             ...(s.detail ? [s.detail] : []),
@@ -176,7 +179,7 @@
         {#each r.notes as n (n)}<p class="files">{n}</p>{/each}
         {#if r.otherCopy}
           <div class="stale">
-            <p>⚠ Points to another copy of this app, so limits stop updating when that copy is gone:</p>
+            <p>⚠ {r.otherCopyMissing ? 'Points to a copy of this app that no longer exists, so limits are not updating:' : 'Points to another copy of this app, so limits stop updating when that copy is gone:'}</p>
             <code>{r.otherCopy}</code>
             <button disabled={!!busy} onclick={() => repoint(r)}>{r.devBuild ? 'point to this development build' : 'point to this app'}</button>
           </div>

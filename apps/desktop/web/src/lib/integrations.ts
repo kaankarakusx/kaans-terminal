@@ -10,6 +10,8 @@ export interface IntegrationStatus {
   devBuild: boolean
   /** statusLine uygulamanın başka bir kopyasını çağırıyor (o kopyanın komutu) */
   otherCopy?: string | null
+  /** O kopyanın dosyası yok: limitler hiç güncellenmiyor */
+  otherCopyMissing?: boolean
 }
 
 export interface SaverStatus {

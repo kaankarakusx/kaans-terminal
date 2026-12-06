@@ -70,6 +70,9 @@ pub struct Status {
     /// statusLine bizim ama uygulamanın başka bir kopyasını çağırıyor (ör. silinmiş `target/debug`): limitler
     /// o kopya yoksa güncellenmez. Değer o kopyanın komutu.
     pub other_copy: Option<String>,
+    /// `other_copy`'nin çağırdığı dosya yok (silinmiş derleme): limitler hiç güncellenmiyor
+    #[serde(default)]
+    pub other_copy_missing: bool,
 }
 
 fn read_json(path: &Path) -> Result<Map<String, Value>, String> {
@@ -132,6 +135,34 @@ fn is_ours(statusline: &Value) -> bool {
         .is_some_and(|c| c.contains(STATUSLINE_ARG) && c.contains("kaans-terminal"))
 }
 
+/// `'<yol>' --statusline` / `"<yol>" --statusline` → yol (`command_for`'un tersi).
+fn command_exe(cmd: &str) -> Option<PathBuf> {
+    let cmd = cmd.trim();
+    let path = if let Some(rest) = cmd.strip_prefix('\'') {
+        // POSIX tek tırnak: '\'' kaçışı tek tırnağa döner
+        let mut out = String::new();
+        let mut it = rest;
+        loop {
+            let end = it.find('\'')?;
+            out.push_str(&it[..end]);
+            it = &it[end + 1..];
+            match it.strip_prefix("\\''") {
+                Some(r) => {
+                    out.push('\'');
+                    it = r;
+                }
+                None => break,
+            }
+        }
+        out
+    } else if let Some(rest) = cmd.strip_prefix('"') {
+        rest[..rest.find('"')?].to_string()
+    } else {
+        cmd.strip_suffix(STATUSLINE_ARG)?.trim().to_string()
+    };
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
 fn statusline_command(m: &Map<String, Value>) -> Option<&str> {
     m.get("statusLine")
         .and_then(|v| v.get("command"))
@@ -147,15 +178,21 @@ pub fn statusline_status(p: &Paths) -> Status {
     match read_json(&p.claude_settings) {
         Ok(m) => {
             let enabled = m.get("statusLine").is_some_and(is_ours);
+            let other_copy = statusline_command(&m)
+                .filter(|c| enabled && *c != mine)
+                .map(str::to_string);
+            let other_copy_missing = other_copy
+                .as_deref()
+                .and_then(command_exe)
+                .is_some_and(|p| !p.exists());
             Status {
                 id: "claude-statusline",
                 enabled,
                 chained,
                 error: None,
                 dev_build,
-                other_copy: statusline_command(&m)
-                    .filter(|c| enabled && *c != mine)
-                    .map(str::to_string),
+                other_copy,
+                other_copy_missing,
             }
         }
         Err(e) => Status {
@@ -165,6 +202,7 @@ pub fn statusline_status(p: &Paths) -> Status {
             error: Some(e),
             dev_build,
             other_copy: None,
+            other_copy_missing: false,
         },
     }
 }
@@ -244,6 +282,7 @@ pub fn theme_status(p: &Paths) -> Status {
             error: None,
             dev_build: false,
             other_copy: None,
+            other_copy_missing: false,
         },
         Err(e) => Status {
             id: "claude-theme",
@@ -252,6 +291,7 @@ pub fn theme_status(p: &Paths) -> Status {
             error: Some(e),
             dev_build: false,
             other_copy: None,
+            other_copy_missing: false,
         },
     }
 }
@@ -508,6 +548,7 @@ mod tests {
         let st = statusline_status(&p);
         assert!(st.enabled);
         assert_eq!(st.other_copy.as_deref(), Some(dev));
+        assert!(st.other_copy_missing, "/x/… yok");
 
         enable_statusline(&p).unwrap();
         let m = read_json(&p.claude_settings).unwrap();
@@ -520,6 +561,28 @@ mod tests {
         );
         assert!(statusline_status(&p).other_copy.is_none());
         assert_eq!(backups(&p), 1);
+    }
+
+    #[test]
+    fn command_exe_reverses_command_for() {
+        for p in [
+            "/Applications/Kaan's Terminal.app/Contents/MacOS/kaans-terminal",
+            "/x/target/debug/kaans-terminal",
+        ] {
+            assert_eq!(
+                command_exe(&command_for(Path::new(p))),
+                Some(PathBuf::from(p))
+            );
+        }
+        assert_eq!(
+            command_exe(r#""C:\Program Files\K\k.exe" --statusline"#),
+            Some(PathBuf::from(r"C:\Program Files\K\k.exe"))
+        );
+        assert_eq!(
+            command_exe("/usr/bin/k --statusline"),
+            Some(PathBuf::from("/usr/bin/k"))
+        );
+        assert_eq!(command_exe("'unterminated --statusline"), None);
     }
 
     #[test]
