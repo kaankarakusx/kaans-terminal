@@ -1,5 +1,1 @@
-- Faster: terminal windows open almost instantly. A terminal window is kept ready in the background and only loads what it needs; reopening a chat brings back its saved tabs and splits.
-- Smoother: fixed occasional freezes of the whole app. The dashboard no longer re-sends unchanged data every second, heavy terminal output (`cat`, fast build logs) is batched, and pasting into a busy program can no longer lock up every window.
-- Lighter: orbit.map stops drawing while a page (themes, settings, servers, code) covers it, frees memory for closed sessions and does less work per frame. session.log no longer rebuilds every row on each event.
-- Lighter: less CPU spent matching chats and apps to terminals (especially on Windows), and very large transcripts are read in pieces instead of all at once.
-- Fix: Claude limits whose window has reset show 0% with a note instead of the old percentage, and the top bar marks Claude limits as stale when Claude's statusLine points at a copy of the app that no longer exists.
+- Fix: terminal windows opened in 0.3.0 had no background (fully see-through) and showed a stray line of `)` characters. Terminal and chat windows now load their own styles again.
