@@ -1,5 +1,6 @@
 <!-- Köşe bildirimleri: durum sürdükçe kalır; × ile kapatılır (durum bitip tekrar olursa yeniden gelir). -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { fly } from 'svelte/transition'
   import { ago } from './format'
   import { engine } from './engine.svelte'
@@ -27,7 +28,7 @@
         <span class="title">{t.title}</span>
         <span class="detail">{t.detail}{t.since ? ` · ${ago(now.value - t.since)}` : ''}</span>
       </button>
-      <button class="x" aria-label="dismiss" title="dismiss" onclick={() => notifier.dismiss(t.key)}>×</button>
+      <button class="x" aria-label="dismiss" title="dismiss" onclick={() => notifier.dismiss(t.key)}><Icon name="x" /></button>
     </div>
   {/each}
   {#if notifier.toasts.length > 5}
@@ -71,7 +72,7 @@
   .x {
     all: unset;
     padding: 0 8px;
-    color: var(--dim);
+    color: var(--txt2);
     cursor: pointer;
   }
   .x:hover, .x:focus-visible { color: var(--hi); }

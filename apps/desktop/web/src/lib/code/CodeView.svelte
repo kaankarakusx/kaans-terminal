@@ -4,6 +4,7 @@
   Source Control'de bir dosyaya tıklayınca orta alanda açılır; Esc kapatır.
 -->
 <script lang="ts">
+  import Icon from '../Icon.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { untrack } from 'svelte'
   import { inTauri } from '../engine.svelte'
@@ -223,7 +224,7 @@
       {#if fileState}<span class="state c{fileState.code}">({fileState.label})</span>{/if}
       {#if git.isEdited(target.root, target.path)}<span class="star" title="edited by a chat today">✦</span>{/if}
       {#if fileState}<span class="letter c{fileState.code}">{fileState.letter}</span>{/if}
-      <button class="x" title="close (Esc)" aria-label="close" onclick={() => (ui.code = null)}>×</button>
+      <button class="x" title="close (Esc)" aria-label="close" onclick={() => (ui.code = null)}><Icon name="x" /></button>
     </span>
     <span class="grow"></span>
     {#if mode === 'diff'}<span class="chip">{target.staged ? 'staged ↔ HEAD' : 'working tree ↔ staged'}</span>{/if}
@@ -363,7 +364,7 @@
   .cR, .cC, .cT { color: var(--blue); }
   .cU { color: var(--warn); }
   .state.cM, .state.cA, .state.cQ, .state.cD, .state.cR { opacity: 0.85; }
-  .x { all: unset; padding: 0 2px 0 4px; color: var(--dim); cursor: pointer; }
+  .x { all: unset; padding: 0 2px 0 4px; color: var(--txt2); cursor: pointer; }
   .x:hover, .x:focus-visible { color: var(--hi); }
   .star { color: var(--violet); }
   .chip { padding: 0 6px; border: 1px solid var(--line); color: var(--txt3); font-size: 0.85em; white-space: nowrap; }

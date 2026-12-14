@@ -3,6 +3,7 @@
   Pencere ya da sekme kapanınca oturumlar çalışmaya devam eder; End Session onları bitirir.
 -->
 <script lang="ts">
+  import Icon from '../lib/Icon.svelte'
   import { onMount } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
@@ -500,9 +501,9 @@
       </span>
     {/if}
     {#if chat}
-      <button class="ic" onclick={copyLastAnswer} aria-label="copy last answer" title="copy the last answer, including what scrolled off ({keyLabel(shortcuts.combo('term.copyLast'))})">⧉</button>
+      <button class="ic" onclick={copyLastAnswer} aria-label="copy last answer" title="copy the last answer, including what scrolled off ({keyLabel(shortcuts.combo('term.copyLast'))})"><Icon name="copy" /></button>
     {/if}
-    <button class="ic" onclick={() => run('term.find')} aria-label="find" title="find ({keyLabel(shortcuts.combo('term.find'))})">⌕</button>
+    <button class="ic" onclick={() => run('term.find')} aria-label="find" title="find ({keyLabel(shortcuts.combo('term.find'))})"><Icon name="search" /></button>
     {#if chat && canFavorite(chat)}
       {@const fav = favorites.has(chat.id)}
       <button
@@ -511,7 +512,7 @@
         aria-pressed={fav}
         aria-label={fav ? 'remove from favorites' : 'add to favorites'}
         title={fav ? 'favorite · click to remove' : 'add to favorites (shown at the top of the chat list)'}
-        onclick={() => favorites.toggle(chat)}>{fav ? '★' : '☆'}</button
+        onclick={() => favorites.toggle(chat)}><Icon name="star" size={15} filled={fav} /></button
       >
     {/if}
     <button
@@ -523,10 +524,10 @@
       onclick={async () => {
         pinned = !pinned
         if (inTauri) await getCurrentWindow().setAlwaysOnTop(pinned)
-      }}>⊼</button
+      }}><Icon name="pin" /></button
     >
-    <button class="ic" aria-label="full screen" title="full screen ({keyLabel(shortcuts.combo('term.fullscreen'))})" onclick={() => run('term.fullscreen')}>⛶</button>
-    <button class="ic end" aria-label="end session" title="end this tab's session ({keyLabel(shortcuts.combo('term.endSession'))})" onclick={askEnd}>⏻</button>
+    <button class="ic" aria-label="full screen" title="full screen ({keyLabel(shortcuts.combo('term.fullscreen'))})" onclick={() => run('term.fullscreen')}><Icon name="maximize" /></button>
+    <button class="ic end" aria-label="end session" title="end this tab's session ({keyLabel(shortcuts.combo('term.endSession'))})" onclick={askEnd}><Icon name="power" /></button>
   </div>
 
   {#if model.tabs.length > 1}
@@ -562,9 +563,9 @@
             }
           }}
         />
-        <button type="button" title="previous" onclick={() => run('term.findPrev')}>↑</button>
-        <button type="submit" title="next">↓</button>
-        <button type="button" title="close" onclick={() => (finding = false)}>×</button>
+        <button type="button" title="previous" onclick={() => run('term.findPrev')}><Icon name="up" /></button>
+        <button type="submit" title="next"><Icon name="down" /></button>
+        <button type="button" title="close" onclick={() => (finding = false)}><Icon name="x" /></button>
       </form>
     {/if}
 
@@ -737,7 +738,7 @@
     display: grid;
     place-content: center;
     border: 1px solid var(--line-soft);
-    color: var(--txt3);
+    color: var(--txt2);
     cursor: pointer;
   }
   .ic:hover, .ic:focus-visible { color: var(--hi); border-color: var(--accent); }

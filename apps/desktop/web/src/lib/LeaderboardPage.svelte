@@ -4,6 +4,7 @@
   "On fire" satırların alt kenarında alev yanar. Activity bar'daki kupa ya da üst bardaki rütbe açar; Esc kapatır.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { rankOf, totalXp, weekOf } from '@kaans/shared/xp'
   import RankBadge from './RankBadge.svelte'
   import { duration } from './format'
@@ -84,7 +85,7 @@
       <span class="label">leaderboard</span>
       <span class="grow"></span>
       <span class="meta">everyone with XP</span>
-      <button class="close" title="close (Esc)" aria-label="close leaderboard" onclick={() => (ui.board = false)}>×</button>
+      <button class="close" title="close (Esc)" aria-label="close leaderboard" onclick={() => (ui.board = false)}><Icon name="x" /></button>
     </header>
     <div class="bar">
       <span class="seg" role="tablist">

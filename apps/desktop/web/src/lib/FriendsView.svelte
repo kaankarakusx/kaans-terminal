@@ -3,6 +3,7 @@
   giden istekler, arkadaşlar (durum, level, bugün, son 7 gün, okunmamış). Bir arkadaşa tıklamak sohbeti açar.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { rankOf } from '@kaans/shared/xp'
   import RankBadge from './RankBadge.svelte'
   import { duration } from './format'
@@ -56,7 +57,7 @@
     <span class="sub">{friends.friends.filter((f) => f.online).length} online</span>
     <span class="grow"></span>
     <span class="conn" class:on={friends.connected} title={friends.connected ? 'live connection open' : 'offline: reconnecting'}></span>
-    <button class="ic" title="back to chats (Esc)" aria-label="close" onclick={() => (ui.friends = false)}>×</button>
+    <button class="ic" title="back to chats (Esc)" aria-label="close" onclick={() => (ui.friends = false)}><Icon name="x" /></button>
   </header>
 
   {#if !social.state.registered}
@@ -90,7 +91,7 @@
             <li class="req">
               <span class="who"><b>{p.name}</b><span class="tag">#{p.tag}</span></span>
               <button class="yes" onclick={() => friends.accept(p)}>accept</button>
-              <button class="no" title="decline" aria-label="decline {nameTag(p)}" onclick={() => friends.remove(p)}>×</button>
+              <button class="no" title="decline" aria-label="decline {nameTag(p)}" onclick={() => friends.remove(p)}><Icon name="x" /></button>
             </li>
           {/each}
         </ul>
@@ -126,7 +127,7 @@
           {#each friends.outgoing as p (nameTag(p))}
             <li class="req">
               <span class="who"><b>{p.name}</b><span class="tag">#{p.tag}</span> <small>waiting</small></span>
-              <button class="no" title="cancel request" aria-label="cancel request to {nameTag(p)}" onclick={() => friends.remove(p)}>×</button>
+              <button class="no" title="cancel request" aria-label="cancel request to {nameTag(p)}" onclick={() => friends.remove(p)}><Icon name="x" /></button>
             </li>
           {/each}
         </ul>
@@ -143,7 +144,7 @@
   .grow { flex: 1; }
   .conn { width: 7px; height: 7px; border-radius: 50%; background: var(--ended); }
   .conn.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
-  .ic { all: unset; padding: 0 8px; color: var(--dim); cursor: pointer; }
+  .ic { all: unset; padding: 0 8px; color: var(--txt2); cursor: pointer; }
   .ic:hover, .ic:focus-visible { color: var(--hi); }
   .body { flex: 1; overflow: auto; padding: 8px 10px 14px; }
   .empty { padding: 14px; color: var(--dim); }
@@ -179,7 +180,7 @@
   .req .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--txt); }
   .req small { color: var(--faint); }
   .yes { all: unset; padding: 0 8px; background: var(--green); color: var(--ink); font-weight: 700; cursor: pointer; }
-  .no { all: unset; padding: 0 6px; color: var(--dim); cursor: pointer; font-size: 1.2em; }
+  .no { all: unset; padding: 0 6px; color: var(--txt2); cursor: pointer; font-size: 1.2em; }
   .no:hover, .yes:hover { filter: brightness(1.15); color: var(--hi); }
 
   .friend { margin-bottom: 3px; }

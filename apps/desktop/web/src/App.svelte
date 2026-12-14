@@ -84,11 +84,6 @@
   // Seçili tema sunucuya bildirilir (sıralamada "in their theme")
   $effect(() => social.setTheme(themes.id))
 
-  // On fire: bugün 5 saat aktif → ekran kenarlarında alevler (OZELLIKLER.md §6.3)
-  $effect(() => {
-    document.documentElement.classList.toggle('onfire', xp.onFire)
-  })
-
   // Boş alan ızgaradan çıkar; panel taşınırken bırakma yeri olarak geri gelir.
   const has = (a: Area) => layout.visible(a).length > 0 || !!layout.drag
   const grid = $derived.by(() => {

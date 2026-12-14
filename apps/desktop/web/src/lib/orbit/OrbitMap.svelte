@@ -4,6 +4,7 @@
   sağ sürükle = kaydır, tekerlek = yakınlaş, çift tık = sıfırla. 5 dk hareketsizlikte sinematik kamera.
 -->
 <script lang="ts">
+  import Icon from '../Icon.svelte'
   import { onMount } from 'svelte'
   import Panel from '../Panel.svelte'
   import StatusDot from '../StatusDot.svelte'
@@ -265,9 +266,9 @@
     </div>
 
     <div class="controls">
-      <button title="zoom in" aria-label="zoom in" onclick={() => scene?.zoom(0.8)}>+</button>
-      <button title="zoom out" aria-label="zoom out" onclick={() => scene?.zoom(1.25)}>−</button>
-      <button title="reset view" aria-label="reset view" onclick={() => scene?.reset()}>⟲</button>
+      <button title="zoom in" aria-label="zoom in" onclick={() => scene?.zoom(0.8)}><Icon name="plus" /></button>
+      <button title="zoom out" aria-label="zoom out" onclick={() => scene?.zoom(1.25)}><Icon name="minus" /></button>
+      <button title="reset view" aria-label="reset view" onclick={() => scene?.reset()}><Icon name="reset" /></button>
     </div>
 
     {#if cinematic}

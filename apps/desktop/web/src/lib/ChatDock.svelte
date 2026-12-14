@@ -3,6 +3,7 @@
   kutu kaybolmaz), ⤢ sohbeti açar. "is now online" ve yeni istek bildirimleri. Açık sohbetler yan yana kutular.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { tick } from 'svelte'
   import { clock } from './format'
   import RichText from './RichText.svelte'
@@ -50,8 +51,8 @@
         <span class="kind">announcement</span>
         <b>{a.title}</b>
         <span class="grow"></span>
-        <button class="ic" title="open announcements" aria-label="open announcements" onclick={() => { ui.show('news'); news.dismiss(a.id) }}>⤢</button>
-        <button class="ic" aria-label="dismiss" onclick={() => news.dismiss(a.id)}>×</button>
+        <button class="ic" title="open announcements" aria-label="open announcements" onclick={() => { ui.show('news'); news.dismiss(a.id) }}><Icon name="open" /></button>
+        <button class="ic" aria-label="dismiss" onclick={() => news.dismiss(a.id)}><Icon name="x" /></button>
       </div>
       <p class="body"><RichText text={a.body} /></p>
     </div>
@@ -62,8 +63,8 @@
         <span class="kind">{p.kind === 'message' ? 'message' : p.kind === 'online' ? 'online' : 'friend request'}</span>
         <b>{p.who.name}</b><span class="tag">#{p.who.tag}</span>
         <span class="grow"></span>
-        {#if p.kind === 'message'}<button class="ic" title="open chat" aria-label="open chat" onclick={() => friends.openChat(p.who)}>⤢</button>{/if}
-        <button class="ic" aria-label="dismiss" onclick={() => friends.dismiss(p.key)}>×</button>
+        {#if p.kind === 'message'}<button class="ic" title="open chat" aria-label="open chat" onclick={() => friends.openChat(p.who)}><Icon name="open" /></button>{/if}
+        <button class="ic" aria-label="dismiss" onclick={() => friends.dismiss(p.key)}><Icon name="x" /></button>
       </div>
       {#if p.kind === 'message'}
         <p class="body">{p.body}</p>
@@ -88,7 +89,7 @@
         <span class="dot" class:online={f?.online && !f.away} class:away={f?.away}></span>
         <b>{k.split('#')[0]}</b><span class="tag">#{k.split('#')[1]}</span>
         <span class="grow"></span>
-        <button class="ic" aria-label="close chat" onclick={() => friends.closeChat(k)}>×</button>
+        <button class="ic" aria-label="close chat" onclick={() => friends.closeChat(k)}><Icon name="x" /></button>
       </header>
       <div class="log" bind:this={logs[k]}>
         {#each friends.chats[k] ?? [] as m (m.id)}
@@ -130,7 +131,7 @@
   .head b { color: var(--hi); }
   .tag { color: var(--dim); }
   .grow { flex: 1; }
-  .ic { all: unset; padding: 0 4px; color: var(--dim); cursor: pointer; }
+  .ic { all: unset; padding: 0 4px; color: var(--txt2); cursor: pointer; }
   .ic:hover, .ic:focus-visible { color: var(--hi); }
   .body { margin: 4px 0; color: var(--txt); white-space: pre-wrap; word-break: break-word; max-height: 6.5em; overflow: auto; }
   .reply input { all: unset; box-sizing: border-box; width: 100%; padding: 3px 6px; border: 1px solid var(--line); background: rgba(var(--bg-rgb), 0.6); color: var(--hi); }

@@ -3,6 +3,7 @@
   o bölmeyi böler (sol, sağ, üst ya da alt yarı).
 -->
 <script lang="ts">
+  import Icon from '../lib/Icon.svelte'
   import type { Side, WindowModel } from './model.svelte'
 
   let {
@@ -87,7 +88,7 @@
       <i class:busy={info.busy} class:chat={info.chat}></i>
       <span class="name">{info.title}</span>
       {#if i < 9}<span class="key">⌘{i + 1}</span>{/if}
-      <button class="x" aria-label="close tab (session keeps running)" title="close tab — keeps running" onclick={(e) => { e.stopPropagation(); onclose(i) }}>✕</button>
+      <button class="x" aria-label="close tab (session keeps running)" title="close tab — keeps running" onclick={(e) => { e.stopPropagation(); onclose(i) }}><Icon name="x" /></button>
     </div>
   {/each}
 </div>
@@ -132,7 +133,7 @@
     border-radius: 3px;
     font-size: 11px;
     line-height: 1;
-    color: var(--dim);
+    color: var(--txt2);
     opacity: 0.7;
     cursor: pointer;
   }

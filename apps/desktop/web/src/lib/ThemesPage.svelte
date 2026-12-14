@@ -5,6 +5,7 @@
   (satır içi renkler tema dosyalarından gelir).
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onDestroy } from 'svelte'
   import { deriveTheme } from '../themes/derive'
   import { themes } from '../themes/store.svelte'
@@ -26,7 +27,7 @@
     <span class="label">themes</span>
     <span class="grow"></span>
     <span class="meta">{themes.all.length} themes · point to try · click to keep · the orbit map keeps its colours</span>
-    <button class="close" title="close (Esc)" aria-label="close themes" onclick={() => (ui.themes = false)}>×</button>
+    <button class="close" title="close (Esc)" aria-label="close themes" onclick={() => (ui.themes = false)}><Icon name="x" /></button>
   </header>
 
   <div class="grid" role="listbox" aria-label="themes" tabindex="-1" onmouseleave={() => themes.setPreview(null)}>

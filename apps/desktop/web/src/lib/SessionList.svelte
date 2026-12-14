@@ -4,6 +4,7 @@
   hazır). Karta tıklamak sohbeti / terminali açar.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import Chevron from './Chevron.svelte'
   import Panel from './Panel.svelte'
   import SessionCard from './SessionCard.svelte'
@@ -153,7 +154,7 @@
                       class="fx"
                       title="remove from favorites"
                       aria-label="remove {r.title} from favorites"
-                      onclick={() => favorites.remove(r.f.id)}>✕</button
+                      onclick={() => favorites.remove(r.f.id)}><Icon name="x" /></button
                     >
                   </div>
                 {/each}
@@ -258,7 +259,7 @@
     width: 20px;
     text-align: center;
     font-size: 10px;
-    color: var(--faint);
+    color: var(--txt2);
     cursor: pointer;
     opacity: 0;
   }

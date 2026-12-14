@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import Limits from './Limits.svelte'
   import Marquee from './Marquee.svelte'
   import { engine } from './engine.svelte'
@@ -79,7 +80,7 @@
       title="play a sound when a chat needs you"
       onclick={() => notifier.toggleSound()}>sound {notifier.sound ? 'on' : 'off'}</button
     >
-    <button class="topbtn" title="settings · themes, interface, integrations & shortcuts ({label(shortcuts.combo('app.shortcuts'))})" onclick={() => ui.openSettings('integrations')}>⚙</button>
+    <button class="topbtn" title="settings · themes, interface, integrations & shortcuts ({label(shortcuts.combo('app.shortcuts'))})" onclick={() => ui.openSettings('integrations')}><Icon name="settings" /></button>
   </div>
 </header>
 

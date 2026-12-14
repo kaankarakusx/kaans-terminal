@@ -3,6 +3,7 @@
   süreç. Alarm çalar (ses açıksa), panel ne olduğunu söyler, tek tıkla bitirilir (onaydan sonra).
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { ago } from './format'
   import { confirm } from './dialog.svelte'
   import { engine } from './engine.svelte'
@@ -42,7 +43,7 @@
         <span class="cpu">{r.cpuPct}%</span>
         <span class="since">{ago(now.value - r.since)}</span>
         <button class="end" onclick={() => end(r)}>end</button>
-        <button class="x" aria-label="hide" title="hide" onclick={() => (hidden = new Set([...hidden, r.pid]))}>×</button>
+        <button class="x" aria-label="hide" title="hide" onclick={() => (hidden = new Set([...hidden, r.pid]))}><Icon name="x" /></button>
       </div>
     {/each}
   </div>
@@ -78,6 +79,6 @@
   button { all: unset; cursor: pointer; padding: 0 6px; }
   .end { color: var(--ink); background: var(--warn); }
   .end:focus-visible { outline: 1px solid var(--hi); }
-  .x { color: var(--dim); }
+  .x { color: var(--txt2); }
   .x:hover { color: var(--hi); }
 </style>

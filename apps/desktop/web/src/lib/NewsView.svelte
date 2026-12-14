@@ -1,5 +1,6 @@
 <!-- Duyurular (OZELLIKLER.md §6.5): sol sütunda (activity bar'daki zil). Açınca okundu sayılır. -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import RichText from './RichText.svelte'
   import { ago } from './format'
   import { news } from './news.svelte'
@@ -24,7 +25,7 @@
   <header>
     <span class="label">announcements</span>
     <span class="grow"></span>
-    <button class="ic" title="close (Esc)" aria-label="close" onclick={() => (ui.news = false)}>×</button>
+    <button class="ic" title="close (Esc)" aria-label="close" onclick={() => (ui.news = false)}><Icon name="x" /></button>
   </header>
   <div class="body">
     {#each news.items as a (a.id)}
@@ -43,7 +44,7 @@
   header { display: flex; align-items: center; gap: 8px; height: 22px; border-bottom: 1px solid var(--line-soft); flex: none; }
   .label { height: 100%; display: flex; align-items: center; padding: 0 8px; background: var(--accent); color: var(--ink); font-weight: 700; letter-spacing: 0.04em; }
   .grow { flex: 1; }
-  .ic { all: unset; padding: 0 8px; color: var(--dim); cursor: pointer; }
+  .ic { all: unset; padding: 0 8px; color: var(--txt2); cursor: pointer; }
   .ic:hover, .ic:focus-visible { color: var(--hi); }
   .body { flex: 1; overflow: auto; padding: 8px 10px; display: grid; gap: 8px; align-content: start; }
   article { padding: 8px 10px; border: 1px solid var(--line-soft); border-left: 2px solid var(--line); }

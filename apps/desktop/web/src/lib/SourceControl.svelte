@@ -4,6 +4,7 @@
   açılır (activity bar ya da ⌃⇧G); Esc sohbet listesine döner.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import BranchPicker from './BranchPicker.svelte'
   import FileIcon from './code/FileIcon.svelte'
@@ -98,8 +99,8 @@
       <span class="label">source.control</span>
       <span class="sub">{git.repos.length} repo{git.repos.length === 1 ? '' : 's'}</span>
       <span class="grow"></span>
-      <button class="ic" title="refresh" aria-label="refresh" onclick={() => git.refresh(true)}>↻</button>
-      <button class="ic" title="back to chats (Esc)" aria-label="close" onclick={() => (ui.scm = false)}>×</button>
+      <button class="ic" title="refresh" aria-label="refresh" onclick={() => git.refresh(true)}><Icon name="refresh" /></button>
+      <button class="ic" title="back to chats (Esc)" aria-label="close" onclick={() => (ui.scm = false)}><Icon name="x" /></button>
     </header>
 
     <div class="body">
@@ -199,12 +200,12 @@
                   <span>{title}</span>
                   <span class="grow"></span>
                   {#if kind === 'staged'}
-                    <button class="ic" title="unstage all" aria-label="unstage all" disabled={!!busy} onclick={() => git.run(repo.root, 'unstage', files.map((c) => c.path))}>−</button>
+                    <button class="ic" title="unstage all" aria-label="unstage all" disabled={!!busy} onclick={() => git.run(repo.root, 'unstage', files.map((c) => c.path))}><Icon name="minus" /></button>
                   {:else}
                     {#if kind === 'changes'}
                       <button class="ic" title="discard all tracked changes" aria-label="discard all" disabled={!!busy} onclick={() => discard(repo.root, files)}>↺</button>
                     {/if}
-                    <button class="ic" title="stage all" aria-label="stage all" disabled={!!busy} onclick={() => git.run(repo.root, 'stage', files.map((c) => c.path))}>+</button>
+                    <button class="ic" title="stage all" aria-label="stage all" disabled={!!busy} onclick={() => git.run(repo.root, 'stage', files.map((c) => c.path))}><Icon name="plus" /></button>
                   {/if}
                   <span class="count">{files.length}</span>
                 </div>
@@ -226,12 +227,12 @@
                       </button>
                       <span class="fact">
                         {#if kind === 'staged'}
-                          <button class="ic" title="unstage" aria-label="unstage {f.path}" disabled={!!busy} onclick={() => git.run(repo.root, 'unstage', [f.path])}>−</button>
+                          <button class="ic" title="unstage" aria-label="unstage {f.path}" disabled={!!busy} onclick={() => git.run(repo.root, 'unstage', [f.path])}><Icon name="minus" /></button>
                         {:else}
                           {#if kind === 'changes' && f.code !== '?'}
                             <button class="ic" title="discard changes" aria-label="discard {f.path}" disabled={!!busy} onclick={() => discard(repo.root, [f])}>↺</button>
                           {/if}
-                          <button class="ic" title="stage" aria-label="stage {f.path}" disabled={!!busy} onclick={() => git.run(repo.root, 'stage', [f.path])}>+</button>
+                          <button class="ic" title="stage" aria-label="stage {f.path}" disabled={!!busy} onclick={() => git.run(repo.root, 'stage', [f.path])}><Icon name="plus" /></button>
                         {/if}
                       </span>
                       <span class="code c{f.code === '?' ? 'Q' : f.code}" aria-label={CODE_LABEL[f.code] ?? f.code}>{f.code === '?' ? 'U' : f.code}</span>

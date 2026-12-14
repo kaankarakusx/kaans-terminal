@@ -1,5 +1,6 @@
 <!-- Kısayol çarkı (OZELLIKLER.md §3.5): fare noktasında açılan radyal menü. -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { appActions } from './actions'
   import { ui } from './ui.svelte'
 
@@ -43,7 +44,7 @@
           <span class="l">{a.label}</span>
         </button>
       {/each}
-      <button class="hub" aria-label="close" onclick={() => (ui.wheel = null)}>×</button>
+      <button class="hub" aria-label="close" onclick={() => (ui.wheel = null)}><Icon name="x" /></button>
     </div>
   </div>
 {/if}

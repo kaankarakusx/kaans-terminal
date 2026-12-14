@@ -5,6 +5,7 @@
   ⌘N yeni, Esc kapat. Parola/anahtar saklanmaz: kimlik doğrulamayı kullanıcının ssh'ı yapar.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount, tick } from 'svelte'
   import { confirm } from './dialog.svelte'
   import { ago } from './format'
@@ -233,15 +234,15 @@
       <input bind:this={searchEl} type="search" placeholder="filter" aria-label="filter servers" bind:value={query} spellcheck="false" autocapitalize="off" />
       {#if !query}<kbd>/</kbd>{/if}
     </label>
-    <button class="hbtn" title="check reachability" aria-label="check reachability" onclick={() => servers.probe()}>↻</button>
+    <button class="hbtn" title="check reachability" aria-label="check reachability" onclick={() => servers.probe()}><Icon name="refresh" /></button>
     <button class="hbtn add" onclick={() => open(null)}>+ new server <kbd>⌘N</kbd></button>
-    <button class="close" title="close (Esc)" aria-label="close servers" onclick={() => (ui.servers = false)}>×</button>
+    <button class="close" title="close (Esc)" aria-label="close servers" onclick={() => (ui.servers = false)}><Icon name="x" /></button>
   </header>
 
   <div class="main" class:drawer={!!edit}>
     <div class="body">
       {#if servers.error}
-        <div class="err" role="alert">⚠ {servers.error}<button class="x" aria-label="dismiss" onclick={() => (servers.error = null)}>×</button></div>
+        <div class="err" role="alert">⚠ {servers.error}<button class="x" aria-label="dismiss" onclick={() => (servers.error = null)}><Icon name="x" /></button></div>
       {/if}
 
       {#if groupCounts.length > 1}
@@ -313,10 +314,10 @@
               </span>
             </button>
             <div class="tools">
-              {#if n}<button title="show open session" aria-label="show open session of {s.name}" onclick={() => servers.focus(s)}>⧉</button>{/if}
-              <button title={copied === s.id ? 'copied' : 'copy ssh command'} aria-label="copy ssh command for {s.name}" onclick={() => copy(s)}>{copied === s.id ? '✓' : '⎘'}</button>
-              <button title="edit (E)" aria-label="edit {s.name}" onclick={() => open(s)}>✎</button>
-              <button class="del" title="remove" aria-label="remove {s.name}" onclick={() => remove(s)}>✕</button>
+              {#if n}<button title="show open session" aria-label="show open session of {s.name}" onclick={() => servers.focus(s)}><Icon name="session" /></button>{/if}
+              <button title={copied === s.id ? 'copied' : 'copy ssh command'} aria-label="copy ssh command for {s.name}" onclick={() => copy(s)}><Icon name={copied === s.id ? 'check' : 'copy'} /></button>
+              <button title="edit (E)" aria-label="edit {s.name}" onclick={() => open(s)}><Icon name="edit" /></button>
+              <button class="del" title="remove" aria-label="remove {s.name}" onclick={() => remove(s)}><Icon name="x" /></button>
             </div>
             <span class="go" aria-hidden="true">connect ↩</span>
           </div>
@@ -354,7 +355,7 @@
         <form onsubmit={(e) => { e.preventDefault(); void save(false) }}>
           <div class="ehead">
             <h2>{edit.id ? 'edit server' : 'new server'}</h2>
-            <button type="button" class="x" aria-label="close editor" onclick={() => (edit = null)}>×</button>
+            <button type="button" class="x" aria-label="close editor" onclick={() => (edit = null)}><Icon name="x" /></button>
           </div>
 
           <h3>connection</h3>
@@ -459,11 +460,11 @@
   .search svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
   .search input { all: unset; flex: 1; min-width: 0; color: var(--hi); font: inherit; }
   .search input::placeholder { color: var(--dim); }
-  .hbtn { all: unset; padding: 0 6px; color: var(--dim); cursor: pointer; white-space: nowrap; }
+  .hbtn { all: unset; padding: 0 6px; color: var(--txt2); cursor: pointer; white-space: nowrap; }
   .hbtn:hover, .hbtn:focus-visible { color: var(--hi); }
   .hbtn.add { color: var(--accent); font-weight: 700; }
   .hbtn.add kbd { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.4); }
-  .close { all: unset; padding: 0 10px; color: var(--dim); cursor: pointer; }
+  .close { all: unset; padding: 0 10px; color: var(--txt2); cursor: pointer; }
   .close:hover, .close:focus-visible { color: var(--hi); }
 
   .main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; }
@@ -472,7 +473,7 @@
 
   .err { display: flex; align-items: center; gap: 8px; color: var(--red); margin: 0 0 10px; padding: 4px 8px; border: 1px solid rgba(var(--red-rgb), 0.4); background: rgba(var(--red-rgb), 0.08); }
   .err .x { margin-left: auto; }
-  .x { all: unset; color: var(--dim); cursor: pointer; padding: 0 4px; }
+  .x { all: unset; color: var(--txt2); cursor: pointer; padding: 0 4px; }
   .x:hover { color: var(--hi); }
 
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -532,7 +533,7 @@
 
   .tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
   .card:hover .tools, .card:focus-within .tools, .card.sel .tools { opacity: 1; }
-  .tools button { all: unset; width: 20px; height: 18px; text-align: center; color: var(--dim); cursor: pointer; }
+  .tools button { all: unset; width: 22px; height: 20px; color: var(--txt2); cursor: pointer; }
   .tools button:hover, .tools button:focus-visible { color: var(--hi); background: rgba(var(--accent-rgb), 0.1); }
   .tools .del:hover { color: var(--red); }
   .go { position: absolute; right: 10px; bottom: 8px; color: var(--accent); font-size: 0.8em; opacity: 0; transition: opacity 0.12s; pointer-events: none; }

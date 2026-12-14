@@ -2,6 +2,7 @@
 import type { Component } from 'svelte'
 import type { PanelId } from './layout.svelte'
 import FilesHeat from './panels/FilesHeat.svelte'
+import Note from './panels/Note.svelte'
 import ResearchFeed from './panels/ResearchFeed.svelte'
 import SpendLedger from './panels/SpendLedger.svelte'
 import ToolMix from './panels/ToolMix.svelte'
@@ -13,6 +14,7 @@ import YourCall from './YourCall.svelte'
 export const PANELS: Record<PanelId, Component> = {
   sessions: SessionList,
   'research.feed': ResearchFeed,
+  note: Note,
   'files.heat': FilesHeat,
   'tool.mix': ToolMix,
   'session.log': SessionLog,

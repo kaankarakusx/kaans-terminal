@@ -1,5 +1,6 @@
 <!-- Bölme ağacı: yapraklar terminal, bölmeler aralarında sürüklenebilir çizgiyle iki çocuk. -->
 <script lang="ts">
+  import Icon from '../lib/Icon.svelte'
   import PaneTree from './PaneTree.svelte'
   import TerminalPane from './TerminalPane.svelte'
   import { leaves, type Pane, type Side, type WindowModel } from './model.svelte'
@@ -69,7 +70,7 @@
           class="x"
           aria-label="close pane (session keeps running)"
           title="close pane — keeps running"
-          onclick={() => onclosepane(pane.id)}>✕</button
+          onclick={() => onclosepane(pane.id)}><Icon name="x" /></button
         >
       </div>
     {/if}

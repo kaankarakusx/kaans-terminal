@@ -4,6 +4,7 @@
   Kısayol çarkı için ikinci bir tetikleyici: fare tuşu.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import AboutTab from './AboutTab.svelte'
   import { confirm } from './dialog.svelte'
   import IntegrationsTab from './IntegrationsTab.svelte'
@@ -63,7 +64,7 @@
           {/each}
         </div>
         <span class="grow"></span>
-        <button class="close" title="close (Esc)" aria-label="close settings" onclick={() => (ui.settings = false)}>×</button>
+        <button class="close" title="close (Esc)" aria-label="close settings" onclick={() => (ui.settings = false)}><Icon name="x" /></button>
       </header>
       {#if warn}<div class="warn">⚠ {warn}</div>{/if}
       <div class="body"><div class="inner">
@@ -131,7 +132,7 @@
   .tab.on { color: var(--hi); border-bottom-color: var(--accent); }
   .tab:focus-visible { outline: 1px solid var(--hi); outline-offset: -1px; }
   .grow { flex: 1; }
-  .close { all: unset; padding: 0 10px; color: var(--dim); cursor: pointer; }
+  .close { all: unset; padding: 0 10px; color: var(--txt2); cursor: pointer; }
   .close:hover, .close:focus-visible { color: var(--hi); }
   .warn { padding: 4px 10px; color: var(--amber); }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 10px 16px 24px; }

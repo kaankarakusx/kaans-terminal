@@ -32,6 +32,10 @@
   {:else if pending}
     <div class="empty">indexing history…</div>
   {:else if range && range.rows.length}
+    <div class="big">
+      <b>{usd(range.cost)}</b>
+      <span>{tab === 'today' ? 'today' : `last ${tab}`} · {compact(range.tokens)} tok · api-eq</span>
+    </div>
     <div class="spark" title="last 30 days, api-eq per day"><Sparkline values={daily} label="api-eq per day, last 30 days" /></div>
     {#each range.rows as r (r.project + r.model)}
       <div class="row">
@@ -65,7 +69,11 @@
   .tabs button:hover { color: var(--txt); }
   .tabs button:focus-visible { outline: 1px solid var(--accent); }
   .tabs button.on { color: var(--ink); background: var(--accent); }
-  .spark { padding: 4px 8px 2px; --hue: var(--amber); }
+  .big { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 0; white-space: nowrap; min-width: 0; }
+  .big b { color: var(--amber); font-size: 1.9em; font-weight: 700; letter-spacing: 0.01em; }
+  .big span { color: var(--dim); font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; }
+  .spark { padding: 4px 8px 4px; --hue: var(--amber); }
+  .spark :global(.spark) { height: 22px; }
   .row {
     display: grid;
     grid-template-columns: 1fr auto auto;

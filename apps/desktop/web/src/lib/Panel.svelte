@@ -3,6 +3,7 @@
   `id` verilirse düzene bağlanır: şeridinden tutulup taşınır, gizle butonu ve sağ tık menüsü (clear / hide) olur.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { Snippet } from 'svelte'
   import { CLEARABLE, layout, type PanelId } from './layout.svelte'
   import { menu, type MenuItem } from './menu.svelte'
@@ -92,7 +93,7 @@
     {#if cleared}<span class="cleared" title="right-click → show what was cleared">cleared</span>{/if}
     {#if meta}<span class="meta">{meta}</span>{/if}
     {#if id}
-      <button class="hide" title="hide panel" aria-label="hide {tag}" onclick={() => id && layout.hide(id)}>×</button>
+      <button class="hide" title="hide panel" aria-label="hide {tag}" onclick={() => id && layout.hide(id)}><Icon name="x" /></button>
     {/if}
   </header>
   <div class="body">{@render children()}</div>
@@ -178,7 +179,7 @@
     height: 19px;
     display: grid;
     place-content: center;
-    color: var(--dim);
+    color: var(--txt2);
     cursor: pointer;
     opacity: 0;
     transition: opacity 0.12s;

@@ -5,6 +5,7 @@
 export type PanelId =
   | 'sessions'
   | 'research.feed'
+  | 'note'
   | 'files.heat'
   | 'tool.mix'
   | 'session.log'
@@ -15,11 +16,11 @@ export type PanelId =
 export type Area = 'left' | 'right' | 'bottom'
 
 export const ALL_PANELS: PanelId[] = [
-  'sessions', 'research.feed', 'files.heat', 'tool.mix', 'session.log', 'workers', 'spend.ledger', 'your.call',
+  'sessions', 'research.feed', 'note', 'files.heat', 'tool.mix', 'session.log', 'workers', 'spend.ledger', 'your.call',
 ]
 
-/** Temizlenebilir paneller (sohbet listesi temizlenmez). */
-export const CLEARABLE = new Set<PanelId>(ALL_PANELS.filter((p) => p !== 'sessions'))
+/** Temizlenebilir paneller (sohbet listesi ve not temizlenmez). */
+export const CLEARABLE = new Set<PanelId>(ALL_PANELS.filter((p) => p !== 'sessions' && p !== 'note'))
 
 interface Saved {
   version: 1
@@ -32,6 +33,8 @@ interface Saved {
   cleared: Partial<Record<PanelId, number>>
   /** toplam sayan panellerin temizlendiği andaki değerleri (files.heat, tool.mix) */
   baselines: Partial<Record<PanelId, Record<string, number>>>
+  /** Düzen göçleri: 2 = alt alan bir kez %20'ye indirildi; 3 = sağ sütun ağırlıkları (büyük not) bir kez. */
+  rev?: number
 }
 
 const KEY = 'ui.layout'
@@ -41,14 +44,24 @@ function defaults(): Saved {
     version: 1,
     areas: {
       left: ['sessions'],
-      right: ['research.feed', 'files.heat', 'tool.mix'],
+      right: ['research.feed', 'note', 'files.heat', 'tool.mix'],
       bottom: ['session.log', 'workers', 'spend.ledger', 'your.call'],
     },
     hidden: [],
-    weights: { 'session.log': 1.6, workers: 1, 'spend.ledger': 0.95, 'your.call': 1 },
-    sizes: { left: 22, right: 23, bottom: 27 },
+    weights: {
+      'research.feed': 0.9,
+      note: 2.2,
+      'files.heat': 0.8,
+      'tool.mix': 0.95,
+      'session.log': 1.6,
+      workers: 1,
+      'spend.ledger': 0.95,
+      'your.call': 1,
+    },
+    sizes: { left: 22, right: 23, bottom: 20 },
     cleared: {},
     baselines: {},
+    rev: 3,
   }
 }
 
@@ -68,10 +81,22 @@ function load(): Saved {
         }
       }
     }
+    // Kayıtta olmayan (yeni) panel varsayılan sırasındaki öncülünün arkasına girer.
     for (const a of ['left', 'right', 'bottom'] as Area[]) {
-      for (const id of d.areas[a]) if (!seen.has(id)) areas[a].push(id)
+      d.areas[a].forEach((id, i) => {
+        if (seen.has(id)) return
+        const prev = d.areas[a].slice(0, i).findLast((p) => areas[a].includes(p))
+        areas[a].splice(prev ? areas[a].indexOf(prev) + 1 : 0, 0, id)
+        seen.add(id)
+      })
     }
-    return { ...d, ...raw, areas, hidden: (raw.hidden ?? []).filter((h) => ALL_PANELS.includes(h)) }
+    // rev 2: alt alan bir kez yeni varsayılana (%20) iner, harita büyür; sonra elle ayarlanan kalır.
+    const sizes = { ...d.sizes, ...raw.sizes }
+    if ((raw.rev ?? 0) < 2) sizes.bottom = d.sizes.bottom
+    // rev 3: sağ sütun bir kez yeni ağırlıklara geçer (not büyük, files.heat / tool.mix küçük).
+    const weights = { ...d.weights, ...raw.weights }
+    if ((raw.rev ?? 0) < 3) for (const a of d.areas.right) weights[a] = d.weights[a]
+    return { ...d, ...raw, areas, sizes, weights, rev: d.rev, hidden: (raw.hidden ?? []).filter((h) => ALL_PANELS.includes(h)) }
   } catch {
     return d
   }

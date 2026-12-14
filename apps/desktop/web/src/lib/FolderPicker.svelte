@@ -5,6 +5,7 @@
   o klasör de açılabilir.
 -->
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { engine, inTauri } from './engine.svelte'
   import { fuzzy } from './fuzzy'
@@ -204,7 +205,7 @@
           autocomplete="off"
           onkeydown={onkey}
         />
-        {#if query}<button type="button" class="clear" aria-label="clear search" onclick={() => ((query = ''), input?.focus())}>✕</button>{/if}
+        {#if query}<button type="button" class="clear" aria-label="clear search" onclick={() => ((query = ''), input?.focus())}><Icon name="x" /></button>{/if}
       </div>
       {#if error}<span class="err">{error}</span>{/if}
 
@@ -254,7 +255,7 @@
                 tabindex="-1"
                 title="remove from recent"
                 aria-label="remove {r.shown} from recent"
-                onclick={() => forget(r.path)}>✕</button
+                onclick={() => forget(r.path)}><Icon name="x" /></button
               >
             {:else}
               <span class="rx-gap"></span>
@@ -321,7 +322,7 @@
   .prompt { color: var(--accent); font-weight: 700; }
   input { all: unset; flex: 1; min-width: 0; color: var(--hi); font-size: 1.1em; }
   input::placeholder { color: var(--faint); }
-  .clear { all: unset; color: var(--faint); cursor: pointer; font-size: 10px; padding: 2px 4px; }
+  .clear { all: unset; color: var(--txt2); cursor: pointer; font-size: 10px; padding: 2px 4px; }
   .clear:hover { color: var(--hi); }
   .err { color: var(--red); font-size: 0.9em; }
   .list { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 1px; }
