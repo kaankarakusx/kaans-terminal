@@ -1,1 +1,8 @@
-- Fix: terminal windows opened in 0.3.0 had no background (fully see-through) and showed a stray line of `)` characters. Terminal and chat windows now load their own styles again.
+- New terminal: VS Code-style folder picker. Search your recent folders and today's chat folders, or type a path.
+- Favorites: star a chat in its terminal window or on its card. Favorites sit at the bottom of the chat list, grouped by folder; clicking an ended one resumes it.
+- New `note` panel for your own notes (stays on this device): headings, bullets and checkable todos.
+- `tool.mix` shows a stacked bar, counts per category and a 30-minute trend; `spend.ledger` shows the total up top.
+- Bigger orbit map: the bottom row is shorter.
+- Terminal window: tighter header with git branch and favorite star, rounded corners, narrower default size.
+- Icons redrawn: close, edit, copy, refresh and other buttons are sharper and easier to see.
+- Removed the flickering glow around the screen edges.
