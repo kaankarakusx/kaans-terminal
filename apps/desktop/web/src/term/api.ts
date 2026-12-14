@@ -72,6 +72,12 @@ export async function createTerminal(cwd: string | null, cols = 100, rows = 30, 
   return invoke<string>('term_create', { cwd, command: command ?? null, cols, rows })
 }
 
+/** Kayıtlı sohbeti kendi klasöründe sürdüren yeni terminal (`claude --resume` / `codex resume`). */
+export async function resumeChat(cwd: string | null, card: string, cols = 100, rows = 30): Promise<string> {
+  if (!inTauri) return createTerminal(cwd, cols, rows, ['claude', '--resume', card])
+  return invoke<string>('term_resume', { cwd, card, cols, rows })
+}
+
 /** Bölmeyi oturuma bağlar; çıktı (önce geçmiş) `onOutput`'a gelir. Dönen kimlik girdi/boyut için. */
 export async function attach(id: string, onOutput: (bytes: Uint8Array) => void): Promise<number> {
   if (!inTauri) {

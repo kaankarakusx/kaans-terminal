@@ -8,6 +8,7 @@
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
   import ContextMenu from '../lib/ContextMenu.svelte'
   import { engine, inTauri } from '../lib/engine.svelte'
+  import { canFavorite, favorites } from '../lib/favorites.svelte'
   import { compact, duration, prettyModel, usd } from '../lib/format'
   import { now } from '../lib/now.svelte'
   import { STATUS_LABEL, type SessionView } from '../lib/types'
@@ -465,6 +466,7 @@
   <header class="head" data-tauri-drag-region>
     <span class="hex" class:on={winState === 'busy' || winState === 'running'} data-tauri-drag-region>⬡</span>
     <span class="proj" data-tauri-drag-region>{project}</span>
+    {#if branch}<span class="pill" title="git branch">⑂ {branch}</span>{/if}
     <span class="name" data-tauri-drag-region>{headTitle}</span>
     <span class="grow" data-tauri-drag-region></span>
     <span class="badge {winState}" title={chat ? `${chat.tool} · ${STATUS_LABEL[chat.status]}` : 'terminal'}>
@@ -488,7 +490,6 @@
     </span>
     {#if !chat && activeSession}
       <span class="sep">·</span><span class="k">{shellName}</span>
-      {#if branch}<span class="br">{branch}</span>{/if}
       {#if activeSession.busy && activeSession.fgName}<span class="run">▸ {activeSession.fgName}</span>{/if}
     {/if}
     <span class="grow"></span>
@@ -502,6 +503,17 @@
       <button class="ic" onclick={copyLastAnswer} aria-label="copy last answer" title="copy the last answer, including what scrolled off ({keyLabel(shortcuts.combo('term.copyLast'))})">⧉</button>
     {/if}
     <button class="ic" onclick={() => run('term.find')} aria-label="find" title="find ({keyLabel(shortcuts.combo('term.find'))})">⌕</button>
+    {#if chat && canFavorite(chat)}
+      {@const fav = favorites.has(chat.id)}
+      <button
+        class="ic star"
+        class:on={fav}
+        aria-pressed={fav}
+        aria-label={fav ? 'remove from favorites' : 'add to favorites'}
+        title={fav ? 'favorite · click to remove' : 'add to favorites (shown at the top of the chat list)'}
+        onclick={() => favorites.toggle(chat)}>{fav ? '★' : '☆'}</button
+      >
+    {/if}
     <button
       class="ic"
       class:on={pinned}
@@ -577,7 +589,7 @@
     <footer class="tools">
       <span class="st {winState}">{BADGE[winState].toLowerCase()}</span>
       <div class="chips">
-        {#each recentTools as e, i (i + ':' + e.ts + ':' + e.id)}
+        {#each [...recentTools].reverse() as e, i (i + ':' + e.ts + ':' + e.id)}
           <span
             class="chip"
             class:fail={e.id != null && engine.failed.has(e.id)}
@@ -601,8 +613,11 @@
     display: flex;
     flex-direction: column;
     background: rgba(var(--term-bg-rgb), 0.96);
-    border: 1px solid rgba(var(--accent-rgb), 0.35);
-    border-radius: 10px;
+    /* Mac (Tahoe) pencere köşesi büyük: daha küçük yarıçapta sistem kenarı köşede kırpar. Büyük olan güvenli (dışı saydam).
+       1px kenar kıvrımda sistemin koyu çizgisiyle karışıp sönük kalıyor: 2px. */
+    border: 2px solid rgba(var(--accent-rgb), 0.6);
+    border-radius: 26px;
+    box-shadow: inset 0 0 22px rgba(var(--accent-rgb), 0.1);
     overflow: hidden;
     animation: crt-on 0.32s ease-out;
     transition: border-color 0.3s, box-shadow 0.3s;
@@ -643,12 +658,28 @@
     opacity: 0.8;
   }
   .hex.on { opacity: 1; text-shadow: 0 0 8px rgba(var(--accent-rgb), 0.9); }
-  .proj { color: var(--accent); font-weight: 700; white-space: nowrap; font-size: 1.08em; }
-  .name { color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 1.08em; }
+  .proj { color: var(--accent); font-weight: 700; white-space: nowrap; }
+  .pill {
+    flex: none;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 9px;
+    line-height: 20px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(var(--bg-rgb), 0.5);
+    color: var(--txt2);
+    font-size: 0.92em;
+  }
+  .name { color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; margin-left: 8px; }
   .grow { flex: 1; align-self: stretch; }
   .badge {
     flex: none;
-    padding: 1px 8px;
+    padding: 0 8px;
+    line-height: 18px;
+    font-size: 0.9em;
     border: 1px solid var(--line);
     color: var(--dim);
     font-weight: 700;
@@ -673,11 +704,11 @@
   .strip {
     flex: none;
     height: 26px;
-    font-size: 1.04em;
+    font-size: 0.95em;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 6px 0 12px;
+    padding: 0 8px 0 12px;
     background: rgba(var(--panel-rgb), 0.92);
     border-bottom: 1px solid var(--line);
     color: var(--txt3);
@@ -685,24 +716,23 @@
     overflow: hidden;
   }
   .strip .k { color: var(--dim); }
-  .strip b { color: var(--txt); font-weight: 600; }
+  .strip b { color: var(--hi); font-weight: 700; }
   .strip .sep { color: var(--faint); }
-  .strip .cost { color: var(--amber); }
+  .strip .cost { color: var(--amber); font-weight: 700; }
   .strip .err { color: var(--red); }
   .strip .run { color: var(--accent); }
-  .strip .br { color: var(--magenta); }
   .info { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
   .info.stale { opacity: 0.55; }
   .strip .web { color: var(--cyan); }
   .spark { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 16px; margin-right: 6px; }
   .spark i { width: 3px; background: rgba(var(--accent-rgb), 0.75); }
-  .gauge { flex: none; width: 90px; height: 5px; background: var(--line-soft); }
+  .gauge { flex: none; width: 140px; height: 5px; margin-right: 6px; background: var(--line-soft); }
   .gauge i { display: block; height: 100%; background: var(--accent); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.6); }
   .gauge.hot i { background: var(--red); }
   .ic {
     all: unset;
     flex: none;
-    width: 22px;
+    width: 24px;
     height: 18px;
     display: grid;
     place-content: center;
@@ -711,39 +741,56 @@
     cursor: pointer;
   }
   .ic:hover, .ic:focus-visible { color: var(--hi); border-color: var(--accent); }
-  .ic.on { color: var(--accent); border-color: var(--accent); }
+  .ic.on { color: var(--ink); background: var(--accent); border-color: var(--accent); }
   .ic.end { color: var(--warn); border-color: rgba(var(--warn-rgb), 0.45); }
+  /* Favori: öteki simgelerden belirgin (amber, büyük yıldız); favoriyken dolu kutu */
+  .ic.star { width: 30px; font-size: 1.25em; color: var(--amber); border-color: rgba(var(--amber-rgb), 0.5); }
+  .ic.star:hover { color: var(--amber); border-color: var(--amber); background: rgba(var(--amber-rgb), 0.12); }
+  .ic.star.on { color: var(--ink); background: var(--amber); border-color: var(--amber); box-shadow: 0 0 8px rgba(var(--amber-rgb), 0.5); }
 
   .tools {
     flex: none;
-    height: 22px;
+    height: 24px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     padding: 0 8px;
     background: rgba(var(--panel-rgb), 0.92);
     border-top: 1px solid var(--line);
     overflow: hidden;
   }
-  .st { flex: none; color: var(--dim); }
+  .st { flex: none; color: var(--dim); font-weight: 700; }
+  .st::before { content: '● '; }
   .st.busy { color: var(--accent); }
   .st.waiting { color: var(--warn); }
   .st.idle { color: var(--cyan); }
-  .chips { flex: 1; min-width: 0; display: flex; justify-content: flex-end; gap: 4px; overflow: hidden; }
+  /* En yenisi sağda; sığmayan (eski) çipler alt satıra kayar ve gizlenir, yarım çip görünmez. */
+  .chips {
+    flex: 1;
+    min-width: 0;
+    height: 18px;
+    display: flex;
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+  }
   .chip {
     flex: none;
-    max-width: 130px;
+    max-width: 150px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    padding: 0 6px;
-    border: 1px dashed rgba(var(--accent-rgb), 0.3);
-    border-left: 2px solid var(--c);
-    color: var(--txt3);
-    font-size: 0.9em;
+    padding: 0 8px;
+    line-height: 16px;
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    background: color-mix(in srgb, var(--c) 10%, transparent);
+    color: var(--txt2);
+    font-size: 0.85em;
   }
   .chip b { color: var(--c); font-weight: 600; }
-  .chip.fail { border-left-color: var(--red); }
+  .chip.fail { border-color: rgba(var(--red-rgb), 0.6); background: rgba(var(--red-rgb), 0.1); }
   .chip.fail b { color: var(--red); }
   main { position: relative; flex: 1; min-height: 0; display: flex; }
 

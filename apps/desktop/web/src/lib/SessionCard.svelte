@@ -7,6 +7,7 @@
   import Sparkline from './Sparkline.svelte'
   import { confirm } from './dialog.svelte'
   import { engine } from './engine.svelte'
+  import { canFavorite, favorites } from './favorites.svelte'
   import { compact, prettyModel, stopwatch, tildePath, usd } from './format'
   import { focus } from './focus.svelte'
   import { now } from './now.svelte'
@@ -90,6 +91,17 @@
       <button class="light green" title="open chat" aria-label="open chat" onclick={onopen}></button>
     </span>
     <button class="proj" title="open · {s.cwd}" onclick={onopen}>{s.project}</button>
+    {#if canFavorite(s)}
+      {@const fav = favorites.has(s.id)}
+      <button
+        class="fav"
+        class:on={fav}
+        aria-pressed={fav}
+        aria-label={fav ? 'remove from favorites' : 'add to favorites'}
+        title={fav ? 'favorite · click to remove' : 'add to favorites'}
+        onclick={() => favorites.toggle(s)}>{fav ? '★' : '☆'}</button
+      >
+    {/if}
     {#if s.tool !== 'claude'}<span class="tag">{s.tool}</span>{/if}
     {#if winopen}<span class="tag win">window</span>{/if}
     <span class="grow"></span>
@@ -283,4 +295,9 @@
     .waiting .badge { animation: none; }
     .card.idle::before { animation: none; }
   }
+  .fav { all: unset; flex: none; cursor: pointer; color: var(--dim); line-height: 1; font-size: 1.15em; }
+  .fav.on { color: var(--amber); }
+  .fav:not(.on) { opacity: 0.45; }
+  .card:hover .fav, .fav:focus-visible { opacity: 1; }
+  .fav:hover { color: var(--amber); }
 </style>

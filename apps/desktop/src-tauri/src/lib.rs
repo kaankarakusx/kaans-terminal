@@ -927,6 +927,7 @@ pub fn run() {
             savers_status,
             term::term_state,
             term::term_create,
+            term::term_resume,
             term::term_attach,
             term::term_input,
             term::term_resize,

@@ -22,6 +22,19 @@ async function once(key: string, f: () => Promise<unknown>) {
   }
 }
 
+/**
+ * Favori sohbeti aç: hâlâ açıksa penceresi/sekmesi öne gelir; bittiyse kendi klasöründe yeni terminalde sürdürülür.
+ */
+export async function openFavorite(f: { id: string; cwd: string }) {
+  const { engine } = await import('./engine.svelte')
+  const live = engine.sessions.find((s) => s.id === f.id && s.status !== 'ended')
+  if (live) return openChat(live)
+  await once(`r:${f.id}`, async () => {
+    const id = await api.resumeChat(f.cwd || null, f.id)
+    await api.openWindow({ session: id })
+  })
+}
+
 /** `+ new terminal`: klasörde yeni kabuk, kendi penceresinde. */
 export async function newTerminal(cwd: string | null) {
   const id = await api.createTerminal(cwd)
@@ -51,7 +64,7 @@ export function forgetFolder(cwd: string) {
 function rememberFolder(cwd: string | null) {
   if (!cwd) return
   try {
-    const list = [cwd, ...recentFolders().filter((c) => c !== cwd)].slice(0, 30)
+    const list = [cwd, ...recentFolders().filter((c) => c !== cwd)].slice(0, 50)
     localStorage.setItem(RECENT_KEY, JSON.stringify(list))
   } catch {
     /* yalnızca bu oturum */

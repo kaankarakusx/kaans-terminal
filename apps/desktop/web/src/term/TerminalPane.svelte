@@ -249,7 +249,7 @@
     min-width: 0;
     min-height: 0;
     background: transparent;
-    padding: 4px 0 0 6px;
+    padding: 10px 4px 4px 16px;
     box-sizing: border-box;
     outline: 1px solid transparent;
     outline-offset: -1px;

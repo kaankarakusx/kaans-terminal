@@ -281,7 +281,7 @@ fn build_window(
         WebviewUrl::App(format!("index.html#{hash}").into()),
     )
     .title(title.unwrap_or_else(|| crate::APP_NAME.into()))
-    .inner_size(1000.0, 640.0)
+    .inner_size(880.0, 640.0)
     .min_inner_size(420.0, 260.0)
     .visible(visible)
     // Pencereler yarı saydam (OZELLIKLER.md §3.4): pencere saydam, zemin sayfada rgba ile boyanır.
@@ -565,5 +565,119 @@ mod tests {
         .unwrap();
         assert_eq!(git_branch_of(&wt).as_deref(), Some("main"));
         assert_eq!(git_branch_of(&tmp.path().join("nowhere")), None);
+    }
+}
+
+/// Kayıtlı (favori) bir sohbeti kendi klasöründe sürdürür: `claude --resume <id>` / `codex resume <id>`. Kabuk
+/// üzerinden çalışır (PATH kullanıcının profilinden gelsin); sohbet kapanınca terminal kabukta kalır.
+#[tauri::command]
+pub async fn term_resume(
+    app: AppHandle,
+    t: State<'_, Terminals>,
+    cwd: Option<String>,
+    card: String,
+    cols: u16,
+    rows: u16,
+) -> Result<String, String> {
+    // Seçili profil varsayılan değilse aynı klasörle açılmalı, yoksa Claude sohbeti bulamaz.
+    let dir = crate::engine::paths::claude_dir()
+        .filter(|d| Some(d) != crate::engine::paths::default_claude_dir().as_ref());
+    let argv = resume_argv(&card, dir.as_deref())?;
+    term_create(app, t, cwd, Some(argv), cols, rows).await
+}
+
+/// Kart kimliğinden sürdürme komutu. Kimlik komut satırına girdiği için yalnızca harf, rakam ve `-` kabul edilir.
+fn resume_argv(card: &str, claude_dir: Option<&std::path::Path>) -> Result<Vec<String>, String> {
+    let safe = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let line = if let Some(rollout) = card.strip_prefix("codex:") {
+        // rollout-<zaman>-<uuid>: son 36 karakter oturum kimliği
+        let id = rollout
+            .get(rollout.len().saturating_sub(36)..)
+            .unwrap_or_default();
+        if id.len() != 36 || !safe(id) {
+            return Err("this chat cannot be resumed".into());
+        }
+        format!("codex resume {id}")
+    } else {
+        if !safe(card) {
+            return Err("this chat cannot be resumed".into());
+        }
+        match claude_dir {
+            Some(d) => format!(
+                "CLAUDE_CONFIG_DIR={} claude --resume {card}",
+                shell_quote(&d.to_string_lossy())
+            ),
+            None => format!("claude --resume {card}"),
+        }
+    };
+    #[cfg(windows)]
+    {
+        // PowerShell: ortam değişkeni sözdizimi farklı; profil klasörü varsa önce atanır.
+        let line = match line.strip_prefix("CLAUDE_CONFIG_DIR=") {
+            Some(rest) => {
+                let (dir, cmd) = rest.split_once(" claude").unwrap_or((rest, ""));
+                format!("$env:CLAUDE_CONFIG_DIR={dir}; claude{cmd}")
+            }
+            None => line,
+        };
+        Ok(vec![
+            "powershell.exe".into(),
+            "-NoExit".into(),
+            "-Command".into(),
+            line,
+        ])
+    }
+    #[cfg(not(windows))]
+    {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        Ok(vec![
+            shell,
+            "-l".into(),
+            "-i".into(),
+            "-c".into(),
+            format!("{line}; exec \"$SHELL\" -l"),
+        ])
+    }
+}
+
+/// Tek tırnak içinde güvenli kabuk metni (`'` → `'\''`).
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+
+    fn line(v: Vec<String>) -> String {
+        v.last().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn claude_and_codex() {
+        let l = line(resume_argv("0b7c4b9e-1111-4222-8333-444455556666", None).unwrap());
+        assert!(l.contains("claude --resume 0b7c4b9e-1111-4222-8333-444455556666"));
+        let l = line(
+            resume_argv(
+                "codex:rollout-2026-12-14T10-00-00-0b7c4b9e-1111-4222-8333-444455556666",
+                None,
+            )
+            .unwrap(),
+        );
+        assert!(l.contains("codex resume 0b7c4b9e-1111-4222-8333-444455556666"));
+    }
+
+    #[test]
+    fn profile_dir_is_quoted() {
+        let l = line(resume_argv("abc-1", Some(std::path::Path::new("/Users/x/it's"))).unwrap());
+        assert!(l.contains(r"'/Users/x/it'\''s'"));
+    }
+
+    #[test]
+    fn rejects_unsafe_ids() {
+        assert!(resume_argv("abc; rm -rf ~", None).is_err());
+        assert!(resume_argv("ai:123:456", None).is_err());
+        assert!(resume_argv("codex:short", None).is_err());
+        assert!(resume_argv("", None).is_err());
     }
 }
