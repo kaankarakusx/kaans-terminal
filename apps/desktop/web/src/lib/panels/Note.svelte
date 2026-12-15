@@ -1,10 +1,14 @@
 <!--
   note: kullanıcının kendi notu (yalnızca bu cihazda, localStorage). Tıkla = düzenle, dışarı tıkla / Esc = kaydet.
-  Görünümde basit biçim: "# başlık", "## alt başlık", "- madde", "- [ ] / - [x] yapılacak" (tıklayınca işaretlenir).
+  Görünüm Markdown olarak çizilir (noteMd.ts; HTML üretilmez): başlıklar, listeler, - [ ] yapılacak (tıklayınca
+  işaretlenir), alıntı, kod bloğu, tablo, kalın/italik/kod, bağlantılar (tarayıcıda açılır).
 -->
 <script lang="ts">
   import { tick, untrack } from 'svelte'
+  import { openUrl } from '@tauri-apps/plugin-opener'
   import Panel from '../Panel.svelte'
+  import { inTauri } from '../engine.svelte'
+  import { parseNote, toggleTodo, type Span } from '../noteMd'
 
   const KEY = 'ui.note'
 
@@ -63,29 +67,17 @@
   }
 
   /** "- [ ]" satırını işaretle / kaldır (düzenlemeye girmeden). */
-  function toggle(i: number) {
-    const lines = note.text.split('\n')
-    lines[i] = lines[i].replace(/^(\s*- \[)([ xX])\]/, (_, a: string, c: string) => `${a}${c === ' ' ? 'x' : ' '}]`)
-    save(lines.join('\n'))
+  function toggle(line: number) {
+    save(toggleTodo(note.text, line))
   }
 
-  type Line =
-    | { k: 'h1' | 'h2' | 'p' | 'li'; t: string }
-    | { k: 'todo'; t: string; done: boolean }
-    | { k: 'gap' }
+  function open(e: MouseEvent, href: string) {
+    e.preventDefault()
+    if (inTauri) void openUrl(href)
+    else window.open(href, '_blank', 'noopener')
+  }
 
-  const lines = $derived(
-    note.text.split('\n').map((raw): Line => {
-      const l = raw.trimEnd()
-      let m: RegExpMatchArray | null
-      if (!l.trim()) return { k: 'gap' }
-      if ((m = l.match(/^#\s+(.*)$/))) return { k: 'h1', t: m[1] }
-      if ((m = l.match(/^##+\s+(.*)$/))) return { k: 'h2', t: m[1] }
-      if ((m = l.match(/^\s*- \[([ xX])\]\s?(.*)$/))) return { k: 'todo', t: m[2], done: m[1] !== ' ' }
-      if ((m = l.match(/^\s*[-*]\s+(.*)$/))) return { k: 'li', t: m[1] }
-      return { k: 'p', t: l }
-    }),
-  )
+  const blocks = $derived(parseNote(note.text))
 
   const meta = $derived(
     note.edited
@@ -93,6 +85,22 @@
       : 'only you',
   )
 </script>
+
+{#snippet spans(list: Span[])}
+  {#each list as s, k (k)}{#if s.href}<a
+        href={s.href}
+        class:b={s.bold}
+        class:i={s.italic}
+        class:s={s.strike}
+        class:c={s.code}
+        onclick={(e) => open(e, s.href!)}>{s.text}</a
+      >{:else if s.bold || s.italic || s.strike || s.code}<span
+        class:b={s.bold}
+        class:i={s.italic}
+        class:s={s.strike}
+        class:c={s.code}>{s.text}</span
+      >{:else}{s.text}{/if}{/each}
+{/snippet}
 
 <Panel tag="note" id="note" {meta}>
   {#if editing}
@@ -103,7 +111,7 @@
       onkeydown={keydown}
       spellcheck="false"
       aria-label="note"
-      placeholder={'# title\n- item\n- [ ] todo'}
+      placeholder={'# title\n- item\n- [ ] todo\n**bold** *italic* `code` [link](https://…)'}
     ></textarea>
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -112,21 +120,61 @@
       role="button"
       tabindex="0"
       title="click to edit · esc or ⌘↩ to save"
-      onclick={(e) => !(e.target as HTMLElement).closest('.todo') && edit()}
+      onclick={(e) => !(e.target as HTMLElement).closest('.todo, a') && !getSelection()?.toString() && edit()}
       onkeydown={(e) => e.key === 'Enter' && edit()}
     >
-      {#each lines as l, i (i)}
-        {#if l.k === 'gap'}
+      {#each blocks as b, i (i)}
+        {#if b.k === 'gap'}
           <div class="gap"></div>
-        {:else if l.k === 'todo'}
-          <button class="todo" class:done={l.done} aria-pressed={l.done} onclick={() => toggle(i)}>
-            <span class="box">{l.done ? '■' : '□'}</span><span>{l.t}</span>
-          </button>
-        {:else}
-          <div class={l.k}>{l.t}</div>
+        {:else if b.k === 'h'}
+          <div class="h h{b.level}">{@render spans(b.spans)}</div>
+        {:else if b.k === 'p'}
+          <p>{#each b.lines as l, j (j)}{#if j}<br />{/if}{@render spans(l)}{/each}</p>
+        {:else if b.k === 'li'}
+          {#if b.todo !== null}
+            <button
+              class="li todo"
+              class:done={b.todo}
+              style:--depth={b.depth}
+              aria-pressed={b.todo}
+              onclick={() => toggle(b.line)}
+            >
+              <span class="mark">{b.todo ? '■' : '□'}</span><span>{@render spans(b.spans)}</span>
+            </button>
+          {:else}
+            <div class="li" style:--depth={b.depth}>
+              <span class="mark" class:num={b.marker}>{b.marker ?? (b.depth % 2 ? '·' : '›')}</span><span
+                >{@render spans(b.spans)}</span
+              >
+            </div>
+          {/if}
+        {:else if b.k === 'quote'}
+          <blockquote>{#each b.lines as l, j (j)}{#if j}<br />{/if}{@render spans(l)}{/each}</blockquote>
+        {:else if b.k === 'code'}
+          <div class="code">
+            {#if b.lang}<span class="lang">{b.lang}</span>{/if}
+            <pre>{b.text}</pre>
+          </div>
+        {:else if b.k === 'hr'}
+          <hr />
+        {:else if b.k === 'table'}
+          <div class="table">
+            <table>
+              <thead>
+                <tr>
+                  {#each b.head as c, j (j)}<th style:text-align={b.align[j]}>{@render spans(c)}</th>{/each}
+                </tr>
+              </thead>
+              <tbody>
+                {#each b.rows as r, ri (ri)}
+                  <tr>{#each r as c, j (j)}<td style:text-align={b.align[j]}>{@render spans(c)}</td>{/each}</tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
         {/if}
       {:else}
-        <div class="empty">click to write a note</div>
+        <div class="empty">click to write a note · markdown works</div>
       {/each}
     </div>
   {/if}
@@ -140,38 +188,61 @@
     outline: none;
   }
   .view:focus-visible { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5); }
-  .h1 {
-    color: var(--hi);
-    font-size: 1.6em;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    margin: 2px 0 6px;
-    overflow-wrap: anywhere;
-  }
-  .h2 {
-    color: var(--accent);
-    font-weight: 700;
-    margin: 4px 0 2px;
-  }
-  .p, .li { color: var(--txt2); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .li { padding-left: 14px; position: relative; }
-  .li::before { content: '›'; position: absolute; left: 2px; color: var(--accent); }
-  .gap { height: 0.7em; }
-  .todo {
+  .view :global(*) { overflow-wrap: anywhere; }
+  .h { color: var(--hi); font-weight: 700; margin: 6px 0 4px; }
+  .h:first-child { margin-top: 2px; }
+  .h1 { font-size: 1.6em; letter-spacing: 0.02em; }
+  .h2 { font-size: 1.25em; color: var(--accent); }
+  .h3 { font-size: 1.1em; }
+  .h4, .h5, .h6 { color: var(--txt); }
+  p { margin: 0; color: var(--txt2); }
+  .li {
     display: flex;
     gap: 6px;
+    padding-left: calc(var(--depth, 0) * 14px + 2px);
+    color: var(--txt2);
+  }
+  .mark { flex: none; color: var(--accent); min-width: 8px; }
+  .mark.num { color: var(--dim); }
+  .todo {
     width: 100%;
-    padding: 0;
     border: 0;
     background: none;
-    color: var(--txt2);
     font: inherit;
     text-align: left;
     cursor: pointer;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-right: 0;
   }
-  .todo .box { color: var(--accent); flex: none; }
   .todo.done { color: var(--dim); text-decoration: line-through; }
-  .todo.done .box { color: var(--dim); }
+  .todo.done .mark { color: var(--dim); }
+  blockquote {
+    margin: 2px 0;
+    padding: 2px 0 2px 10px;
+    border-left: 2px solid rgba(var(--accent-rgb), 0.5);
+    color: var(--dim);
+  }
+  .code {
+    position: relative;
+    margin: 4px 0;
+    background: rgba(var(--accent-rgb), 0.05);
+    border: 1px solid var(--line);
+  }
+  .code pre { margin: 0; padding: 6px 8px; color: var(--txt); white-space: pre; overflow-x: auto; font: inherit; }
+  .code .lang { position: absolute; top: 2px; right: 6px; color: var(--faint); font-size: 0.85em; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  .table { overflow-x: auto; margin: 4px 0; }
+  table { border-collapse: collapse; color: var(--txt2); }
+  th, td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; }
+  th { color: var(--hi); background: rgba(var(--accent-rgb), 0.06); }
+  .b { font-weight: 700; color: var(--txt); }
+  .i { font-style: italic; }
+  .s { text-decoration: line-through; color: var(--dim); }
+  .c { padding: 0 3px; background: rgba(var(--accent-rgb), 0.1); color: var(--accent); }
+  a { color: var(--cyan); text-decoration: underline; text-decoration-color: rgba(var(--cyan-rgb), 0.4); }
+  a:hover { text-decoration-color: var(--cyan); }
+  .gap { height: 0.7em; }
   .empty { color: var(--dim); padding-top: 4px; }
   textarea {
     display: block;
