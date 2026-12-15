@@ -1,7 +1,7 @@
 // orbit.map kendi renklerini kullanır; temadan bağımsızdır (TASARIM.md §6).
 import type { Category, Status } from '../types'
 
-export const SPACE = '#040406'
+export const SPACE = '#010102'
 export const CORE = '#ffb057'
 export const CORE_HOT = '#f88008'
 

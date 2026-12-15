@@ -59,6 +59,8 @@ const HOME = { r: 27, theta: 0, phi: Math.PI / 2 - 0.44 }
 const PARK_DEPTH = 14
 const BOLT_POINTS = 14
 const MAX_BOLTS = 60
+/** Minimap'te kamera izinin en uzak noktası (ufka bakan köşeler) */
+const MINI_FAR = 60
 
 // Kare döngüsünün geçici vektörleri: her karede yeni nesne ayrılmasın (çöp toplama duraklamaları)
 const _proj = new THREE.Vector3()
@@ -97,6 +99,35 @@ function glowTexture(): THREE.Texture {
   grad.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grad
   g.fillRect(0, 0, 128, 128)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** Bulutsu dokusu: üst üste yumuşak lekeler (her açılışta biraz farklı). */
+function cloudTexture(): THREE.Texture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const g = c.getContext('2d')!
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2
+    const d = Math.random() ** 1.5 * 70
+    const x = 128 + Math.cos(a) * d
+    const y = 128 + Math.sin(a) * d * 0.7
+    const r = 30 + Math.random() * 60
+    const grad = g.createRadialGradient(x, y, 0, x, y, r)
+    grad.addColorStop(0, `rgba(255,255,255,${0.1 + Math.random() * 0.15})`)
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = grad
+    g.fillRect(0, 0, 256, 256)
+  }
+  // kenarlar sıfıra insin (kare sınırı görünmesin)
+  g.globalCompositeOperation = 'destination-in'
+  const mask = g.createRadialGradient(128, 128, 40, 128, 128, 128)
+  mask.addColorStop(0, 'rgba(0,0,0,1)')
+  mask.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = mask
+  g.fillRect(0, 0, 256, 256)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
@@ -152,6 +183,12 @@ export class OrbitScene {
   private coreHud = new CoreHud()
   private coreGlow: THREE.Sprite
   private dust: THREE.Points
+  private sky: THREE.Group
+  private miniStars: { x: number; y: number; a: number }[] = Array.from({ length: 40 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    a: 0.15 + Math.random() * 0.5,
+  }))
   private nodes = new Map<string, Node>()
   private stations = new Map<
     Category,
@@ -189,6 +226,7 @@ export class OrbitScene {
   private orbiting: Node[] = []
   private minimap: HTMLCanvasElement | null = null
   private frame = 0
+  private miniFoot = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
   private tmpDir = new THREE.Vector3()
   private pressed: Hit | null = null
   private vehicles: Vehicles
@@ -201,7 +239,10 @@ export class OrbitScene {
     private opts: OrbitOptions,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+    // Zemin sahnenin arka planı olarak verilir: setClearColor efekt hattında (RenderPass → OutputPass) bir kez daha
+    // sRGB'ye çevrilip griye döner; scene.background renk yönetiminden doğru geçer.
     this.renderer.setClearColor(SPACE)
+    this.scene.background = new THREE.Color(SPACE)
     this.renderer.domElement.className = 'orbit-canvas'
     host.appendChild(this.renderer.domElement)
 
@@ -236,8 +277,16 @@ export class OrbitScene {
     this.vehicles = new Vehicles(this.scene, this.camera, this.glowTex, opts.reducedMotion)
     this.vehicles.setLabelLayer(this.labels, host)
 
-    this.scene.add(this.stars(1300, 140, 260, 0.8, 0.6))
-    this.dust = this.stars(320, 16, 50, 0.3, 0.14)
+    // Uzay: renkli yıldızlar (çoğu sönük, azı parlak) + birkaç soluk bulutsu; en yakında ince toz.
+    this.sky = new THREE.Group()
+    this.sky.add(
+      this.nebulae(),
+      this.stars(2400, 150, 280, 0.55, 0.5, true),
+      this.stars(380, 150, 280, 1.0, 0.85, true),
+      this.stars(46, 150, 280, 1.9, 1, true),
+    )
+    this.scene.add(this.sky)
+    this.dust = this.stars(320, 16, 50, 0.3, 0.12)
     this.scene.add(this.dust)
     this.buildStations()
 
@@ -257,20 +306,30 @@ export class OrbitScene {
 
   // ───────────────────────────── kurulum ─────────────────────────────
 
-  private stars(n: number, rMin: number, rMax: number, size: number, opacity: number): THREE.Points {
+  /** Yıldız renkleri (sıcaklığa göre): çoğu beyaz, bir kısmı mavimsi ya da sıcak. */
+  private static STAR_COLORS = ['#ffffff', '#ffffff', '#f4f6ff', '#cad7ff', '#aabfff', '#fff4e8', '#ffe2bf', '#ffc98f']
+
+  private stars(n: number, rMin: number, rMax: number, size: number, opacity: number, colored = false): THREE.Points {
     const pos = new Float32Array(n * 3)
+    const col = new Float32Array(n * 3)
+    const c = new THREE.Color()
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3().randomDirection().multiplyScalar(rMin + Math.random() * (rMax - rMin))
       pos.set([v.x, v.y, v.z], i * 3)
+      c.set(colored ? OrbitScene.STAR_COLORS[(Math.random() * OrbitScene.STAR_COLORS.length) | 0] : '#c9d2e6')
+      // parlaklık farkı: aynı katmanda da her yıldız biraz farklı
+      c.multiplyScalar(0.45 + Math.random() * 0.55)
+      col.set([c.r, c.g, c.b], i * 3)
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
     return new THREE.Points(
       geo,
       new THREE.PointsMaterial({
-        color: '#c9d2e6',
         size,
         map: this.glowTex,
+        vertexColors: true,
         sizeAttenuation: true,
         transparent: true,
         opacity,
@@ -278,6 +337,29 @@ export class OrbitScene {
         blending: THREE.AdditiveBlending,
       }),
     )
+  }
+
+  /** Uzak, çok soluk bulutsular (yumuşak lekeli doku). */
+  private nebulae(): THREE.Group {
+    const g = new THREE.Group()
+    const tex = cloudTexture()
+    const spots: [string, number, number, number, number][] = [
+      // renk, yön (theta, phi), boyut, saydamlık
+      ['#3dffa8', -2.2, 1.25, 150, 0.07],
+      ['#5b8cff', 0.9, 1.05, 190, 0.06],
+      ['#9d6bff', 2.6, 1.9, 170, 0.05],
+      ['#ff5c8a', -0.6, 2.05, 120, 0.035],
+    ]
+    for (const [color, theta, phi, size, opacity] of spots) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }),
+      )
+      sp.position.setFromSphericalCoords(240, phi, theta)
+      sp.scale.setScalar(size)
+      sp.material.rotation = theta * 3
+      g.add(sp)
+    }
+    return g
   }
 
   /** Düzlemdeki soluk halkalar: oturum halkaları, çekirdeğin hemen çevresi, istasyon halkası */
@@ -781,6 +863,7 @@ export class OrbitScene {
     this.coreGlow.scale.setScalar(6 * pulse)
     ;(this.coreGlow.material as THREE.SpriteMaterial).opacity = 0.12 + this.activity * 0.22
     this.dust.rotation.y += dt * 0.004 * slow
+    this.sky.rotation.y += dt * 0.0012 * slow
 
     // Yörüngedeki oturumlar: sırayla halkalara dağıtılır, her halkada eşit aralıklı (üst üste binmez)
     this.spin += dt * 0.07 * slow
@@ -916,49 +999,104 @@ export class OrbitScene {
     return _occC.copy(o).addScaledVector(d, t).length() < CORE_OCCLUDE
   }
 
+  /** Kameranın gördüğü alanın düzlemdeki izi (yamuk): ekran köşelerinden çıkan ışınlar y=0 düzleminde. */
+  private footprint(out: THREE.Vector3[]) {
+    const pos = this.camera.position
+    const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    corners.forEach(([x, y], i) => {
+      const dir = this.tmpDir.set(x, y, 0.5).unproject(this.camera).sub(pos).normalize()
+      const p = out[i]
+      if (dir.y < -0.02) {
+        const t = Math.min(-pos.y / dir.y, MINI_FAR)
+        p.copy(pos).addScaledVector(dir, t)
+      } else {
+        // Ufkun üstüne bakan köşe: yatay yönde uzağa
+        p.copy(pos).addScaledVector(dir.setY(0).normalize(), MINI_FAR)
+      }
+      p.y = 0
+    })
+  }
+
   private drawMinimap(c: HTMLCanvasElement) {
     const g = c.getContext('2d')
     if (!g) return
     const w = c.width
     const h = c.height
+    const k = w / 120
     const s = w / 2 / 14
-    g.clearRect(0, 0, w, h)
-    g.fillStyle = 'rgba(3,2,8,0.75)'
-    g.fillRect(0, 0, w, h)
     const cx = w / 2
     const cy = h / 2
-    g.strokeStyle = 'rgba(255,176,87,0.25)'
+    const X = (x: number) => cx + x * s
+    const Z = (z: number) => cy + z * s
+
+    // zemin: koyu uzay + sabit sönük yıldızlar
+    const bg = g.createRadialGradient(cx, cy, 0, cx, cy, w * 0.75)
+    bg.addColorStop(0, '#0a0b12')
+    bg.addColorStop(1, '#010102')
+    g.fillStyle = bg
+    g.fillRect(0, 0, w, h)
+    for (const st of this.miniStars) {
+      g.fillStyle = `rgba(220,228,255,${st.a})`
+      g.fillRect(st.x * w, st.y * h, k, k)
+    }
+
+    // halkalar
+    g.lineWidth = k * 0.6
+    g.strokeStyle = 'rgba(201,210,230,0.08)'
+    for (const r of RINGS) {
+      g.beginPath()
+      g.arc(cx, cy, r * s, 0, Math.PI * 2)
+      g.stroke()
+    }
+    g.setLineDash([2 * k, 3 * k])
+    g.strokeStyle = 'rgba(201,210,230,0.16)'
     g.beginPath()
     g.arc(cx, cy, STATION_RADIUS * s, 0, Math.PI * 2)
     g.stroke()
-    g.fillStyle = CORE
+    g.setLineDash([])
+
+    // kameranın gördüğü alan
+    this.footprint(this.miniFoot)
     g.beginPath()
-    g.arc(cx, cy, 3, 0, Math.PI * 2)
+    this.miniFoot.forEach((p, i) => (i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z))))
+    g.closePath()
+    g.fillStyle = 'rgba(255,176,87,0.06)'
     g.fill()
-    for (const n of this.nodes.values()) {
-      if (!n.group.visible) continue
-      g.fillStyle = HUES[n.data.hue % HUES.length]
+    g.strokeStyle = 'rgba(255,176,87,0.75)'
+    g.lineWidth = k
+    g.stroke()
+
+    const dot = (x: number, z: number, r: number, color: string, glow = 0) => {
+      g.shadowColor = color
+      g.shadowBlur = glow * k
+      g.fillStyle = color
       g.beginPath()
-      g.arc(cx + n.world.x * s, cy + n.world.z * s, n.data.status === 'busy' ? 2.5 : 3.5, 0, Math.PI * 2)
+      g.arc(X(x), Z(z), r * k, 0, Math.PI * 2)
       g.fill()
     }
+    // istasyonlar
+    for (const [cat, st] of this.stations) dot(st.pos.x, st.pos.z, 1.3 + st.flash, CATEGORY[cat], 3 + st.flash * 6)
+    // çekirdek
+    dot(0, 0, 2.6, CORE, 8)
+    // oturumlar (park etmişler görünümün kenarında, haritada düzlemdeki yerleri)
+    for (const n of this.nodes.values()) {
+      if (!n.group.visible || n.park > 0.5) continue
+      dot(n.world.x, n.world.z, 2.2, HUES[n.data.hue % HUES.length], 6)
+    }
+    g.shadowBlur = 0
     for (const d of this.vehicles.dots()) {
       g.fillStyle = d.color
-      g.fillRect(cx + d.x * s - 1.5, cy + d.z * s - 1.5, 3, 3)
+      g.fillRect(X(d.x) - 1.2 * k, Z(d.z) - 1.2 * k, 2.4 * k, 2.4 * k)
     }
-    // kamera: konum ve baktığı yön
-    const camX = cx + this.camera.position.x * s
-    const camZ = cy + this.camera.position.z * s
-    const tx = cx + this.cam.target.x * s
-    const tz = cy + this.cam.target.z * s
-    const a = Math.atan2(tz - camZ, tx - camX)
-    const px = cx + Math.cos(a + Math.PI) * Math.min(w, h) * 0.42
-    const pz = cy + Math.sin(a + Math.PI) * Math.min(w, h) * 0.42
+    // kamera: konum ve baktığı yön (harita dışındaysa kenara yapışır)
+    const camX = THREE.MathUtils.clamp(X(this.camera.position.x), 5 * k, w - 5 * k)
+    const camZ = THREE.MathUtils.clamp(Z(this.camera.position.z), 5 * k, h - 5 * k)
+    const a = Math.atan2(Z(this.cam.target.z) - Z(this.camera.position.z), X(this.cam.target.x) - X(this.camera.position.x))
     g.fillStyle = '#f5ebe0'
     g.beginPath()
-    g.moveTo(px + Math.cos(a) * 7, pz + Math.sin(a) * 7)
-    g.lineTo(px + Math.cos(a + 2.5) * 5, pz + Math.sin(a + 2.5) * 5)
-    g.lineTo(px + Math.cos(a - 2.5) * 5, pz + Math.sin(a - 2.5) * 5)
+    g.moveTo(camX + Math.cos(a) * 5 * k, camZ + Math.sin(a) * 5 * k)
+    g.lineTo(camX + Math.cos(a + 2.5) * 3.5 * k, camZ + Math.sin(a + 2.5) * 3.5 * k)
+    g.lineTo(camX + Math.cos(a - 2.5) * 3.5 * k, camZ + Math.sin(a - 2.5) * 3.5 * k)
     g.fill()
   }
 

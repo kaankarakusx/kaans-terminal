@@ -256,8 +256,8 @@
     <div class="mini">
       <canvas
         class="minimap"
-        width="120"
-        height="120"
+        width="240"
+        height="240"
         bind:this={minimap}
         onclick={minimapClick}
         title="top view — click to look from there"
@@ -324,7 +324,7 @@
     position: relative;
     height: 100%;
     overflow: hidden;
-    background: #040406;
+    background: #010102;
   }
   /* İstasyon etiketi: `files.read 248 ■`, altında son hedef */
   .map :global(.station-label) {
@@ -392,7 +392,7 @@
     position: absolute;
     bottom: 8px;
     left: 10px;
-    right: 150px;
+    right: 170px;
     display: flex;
     gap: 12px;
     align-items: center;
@@ -413,21 +413,31 @@
     position: absolute;
     right: 10px;
     bottom: 10px;
-    display: grid;
-    gap: 2px;
+    width: 120px;
+    height: 120px;
   }
   .minimap {
-    width: 104px;
-    height: 104px;
-    border: 1px solid rgba(255, 176, 87, 0.3);
+    display: block;
+    width: 120px;
+    height: 120px;
+    border: 1px solid rgba(255, 176, 87, 0.35);
+    box-shadow: 0 0 0 1px #000, 0 0 14px rgba(0, 0, 0, 0.8);
     cursor: crosshair;
   }
-  .mini span { color: #b39a82; font-size: 0.8em; }
+  .mini span {
+    position: absolute;
+    left: 5px;
+    bottom: 3px;
+    color: #00e5ff;
+    font-size: 0.75em;
+    text-shadow: 0 0 4px #000;
+    pointer-events: none;
+  }
 
   .controls {
     position: absolute;
-    right: 124px;
-    bottom: 26px;
+    right: 138px;
+    bottom: 10px;
     display: grid;
     gap: 4px;
   }
