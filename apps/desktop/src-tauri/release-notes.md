@@ -1,1 +1,2 @@
-- `note` panel now renders Markdown: headings, nested and numbered lists, checkable todos, quotes, code blocks, tables, **bold**, *italic*, ~~strikethrough~~, `code` and links (open in your browser). Click to edit as before.
+- `orbit.map` now sits in deep space: a true black background (it rendered grey before), colored stars of varying brightness and faint nebulae.
+- New minimap: shows what the camera sees as a footprint on the map, with glowing sessions, tool stations and orbit rings. Bigger and sharper.
