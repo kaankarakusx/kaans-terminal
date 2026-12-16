@@ -1,2 +1,3 @@
-- `orbit.map` now sits in deep space: a true black background (it rendered grey before), colored stars of varying brightness and faint nebulae.
-- New minimap: shows what the camera sees as a footprint on the map, with glowing sessions, tool stations and orbit rings. Bigger and sharper.
+- New `api.client` page (the `</>` icon in the activity bar): a built-in HTTP client, so you don't need Postman. Send requests, see status, timing, headers and a highlighted body, keep requests in collections and folders, and get a history of everything you sent.
+- Environments with `{{variables}}`; secret values are stored in the macOS Keychain / Windows Credential Manager, never in a file.
+- Import Postman collections and environments (v2.0 / v2.1), or paste a cURL command straight into the URL bar. Copy any request back as cURL.
