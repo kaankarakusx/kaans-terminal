@@ -1,3 +1,1 @@
-- New `api.client` page (the `</>` icon in the activity bar): a built-in HTTP client, so you don't need Postman. Send requests, see status, timing, headers and a highlighted body, keep requests in collections and folders, and get a history of everything you sent.
-- Environments with `{{variables}}`; secret values are stored in the macOS Keychain / Windows Credential Manager, never in a file.
-- Import Postman collections and environments (v2.0 / v2.1), or paste a cURL command straight into the URL bar. Copy any request back as cURL.
+- `api.client`: search inside the response body. Press ⌘F (Ctrl+F on Windows) or click **find**: every match is highlighted, ↩ / ⇧↩ (or ⌘G / ⇧⌘G) jump between them, esc closes.
