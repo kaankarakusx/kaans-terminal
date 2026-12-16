@@ -3,6 +3,7 @@
   Gövde olduğu gibi gösterilir (redact() istisnası, bkz. src-tauri/src/api.rs başı).
 -->
 <script lang="ts">
+  import { tick, untrack } from 'svelte'
   import Icon from '../Icon.svelte'
   import { tokenize, type Tok } from '../code/highlight'
   import { now } from '../now.svelte'
@@ -17,6 +18,16 @@
   let lines = $state<Tok[][] | null>(null)
 
   const MAX_HL = 200_000
+  /** renklendirilmemiş gövdede arama için satırlara bölme sınırı */
+  const MAX_FIND = 4_000_000
+  const MAX_HITS = 10_000
+
+  let finding = $state(false)
+  let query = $state('')
+  let cur = $state(0)
+  let findInput: HTMLInputElement | undefined = $state()
+  let pre: HTMLPreElement | undefined = $state()
+  let sec: HTMLElement | undefined = $state()
 
   const res = $derived(result?.res)
   const lang = $derived.by(() => {
@@ -53,6 +64,110 @@
     }
   })
 
+  // Gösterilen satırlar: renkliyse Shiki satırları, değilse arama açıkken düz satırlar.
+  const rows = $derived<Tok[][] | null>(
+    lines ?? (query && text.length <= MAX_FIND ? text.split('\n').map((l) => [{ content: l }]) : null),
+  )
+
+  /** satır → [başlangıç, bitiş, genel sıra] */
+  const hits = $derived.by(() => {
+    const byLine = new Map<number, [number, number, number][]>()
+    let total = 0
+    if (!query || !rows) return { byLine, total }
+    const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+    for (let i = 0; i < rows.length && total < MAX_HITS; i++) {
+      const line = rows[i].map((t) => t.content).join('')
+      let m: RegExpExecArray | null
+      re.lastIndex = 0
+      while ((m = re.exec(line)) && total < MAX_HITS) {
+        let list = byLine.get(i)
+        if (!list) byLine.set(i, (list = []))
+        list.push([m.index, m.index + m[0].length, total++])
+      }
+    }
+    return { byLine, total }
+  })
+
+  $effect(() => {
+    void query
+    void result
+    cur = 0
+  })
+
+  // Geçerli eşleşmeyi görünür yap.
+  $effect(() => {
+    if (!hits.total) return
+    void cur
+    void tick().then(() =>
+      untrack(() => pre)?.querySelector('.cur')?.scrollIntoView({ block: 'center', inline: 'nearest' }),
+    )
+  })
+
+  /** Satırın token'larını eşleşme sınırlarından böler. */
+  function split(line: Tok[], hs: [number, number, number][]) {
+    const out: (Tok & { hit?: boolean; on?: boolean })[] = []
+    let pos = 0
+    let k = 0
+    for (const t of line) {
+      const end = pos + t.content.length
+      let p = pos
+      while (p < end) {
+        while (k < hs.length && hs[k][1] <= p) k++
+        if (k < hs.length && hs[k][0] <= p) {
+          const e = Math.min(end, hs[k][1])
+          out.push({ ...t, content: t.content.slice(p - pos, e - pos), hit: true, on: hs[k][2] === cur })
+          p = e
+        } else {
+          const e = Math.min(end, k < hs.length ? hs[k][0] : end)
+          out.push({ ...t, content: t.content.slice(p - pos, e - pos) })
+          p = e
+        }
+      }
+      pos = end
+    }
+    return out
+  }
+
+  function step(d: number) {
+    if (hits.total) cur = (cur + d + hits.total) % hits.total
+  }
+
+  async function openFind() {
+    view = 'body'
+    finding = true
+    await tick()
+    findInput?.focus()
+    findInput?.select()
+  }
+
+  function closeFind() {
+    finding = false
+    query = ''
+  }
+
+  function onFindKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      step(e.shiftKey ? -1 : 1)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      closeFind()
+    }
+  }
+
+  function onWinKey(e: KeyboardEvent) {
+    if (!res || res.binary || e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey) return
+    if (!sec || sec.offsetParent === null) return
+    const k = e.key.toLowerCase()
+    if (k === 'f' && !e.shiftKey) {
+      e.preventDefault()
+      void openFind()
+    } else if (k === 'g' && finding) {
+      e.preventDefault()
+      step(e.shiftKey ? -1 : 1)
+    }
+  }
+
   function size(n: number): string {
     if (n < 1024) return `${n} B`
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
@@ -68,7 +183,9 @@
   }
 </script>
 
-<section class="resp" aria-label="response">
+<svelte:window onkeydown={onWinKey} />
+
+<section class="resp" aria-label="response" bind:this={sec}>
   {#if !result}
     <div class="empty">
       <p>Send the request to see the response here.</p>
@@ -115,10 +232,32 @@
           <button class:on={wrap} onclick={() => (wrap = !wrap)} aria-pressed={wrap}>wrap</button>
           <span class="lang">{lang ?? 'text'}</span>
           <span class="grow"></span>
+          {#if finding}
+            <span class="find">
+              <Icon name="search" size={11} />
+              <input
+                bind:this={findInput}
+                bind:value={query}
+                onkeydown={onFindKey}
+                placeholder="find in body"
+                aria-label="find in body"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <span class="cnt" class:none={query && !hits.total}>
+                {#if !query}&nbsp;{:else if !rows}too large{:else if hits.total}{cur + 1}/{hits.total}{hits.total >= MAX_HITS ? '+' : ''}{:else}no matches{/if}
+              </span>
+              <button onclick={() => step(-1)} disabled={!hits.total} title="previous (⇧↩)" aria-label="previous match"><Icon name="up" size={11} /></button>
+              <button onclick={() => step(1)} disabled={!hits.total} title="next (↩)" aria-label="next match"><Icon name="down" size={11} /></button>
+              <button onclick={closeFind} title="close (esc)" aria-label="close find"><Icon name="x" size={11} /></button>
+            </span>
+          {:else}
+            <button onclick={openFind} title="find in body (⌘F)" aria-label="find in body"><Icon name="search" size={12} /><span>find</span></button>
+          {/if}
           {#if res.truncated}<span class="trunc">showing the first 20 MB</span>{/if}
           <button onclick={copy} title="copy body" aria-label="copy body"><Icon name={copied ? 'check' : 'copy'} size={12} /><span>{copied ? 'copied' : 'copy'}</span></button>
         </div>
-        <pre class="code" class:wrap>{#if lines}{#each lines as line, i (i)}<span class="ln">{#each line as t, j (j)}<span style:color={t.color} class:i={t.italic} class:b={t.bold}>{t.content}</span>{/each}</span>
+        <pre class="code" class:wrap bind:this={pre}>{#if rows}{#each rows as line, i (i)}{@const hs = hits.byLine.get(i)}<span class="ln">{#if hs}{#each split(line, hs) as t, j (j)}<span style:color={t.color} class:i={t.italic} class:b={t.bold} class:hit={t.hit} class:cur={t.on}>{t.content}</span>{/each}{:else}{#each line as t, j (j)}<span style:color={t.color} class:i={t.italic} class:b={t.bold}>{t.content}</span>{/each}{/if}</span>
 {/each}{:else}{text || '(empty body)'}{/if}</pre>
       {/if}
     {:else if view === 'headers'}
@@ -205,6 +344,14 @@
   }
   .code.wrap { white-space: pre-wrap; word-break: break-all; }
   .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 4ch; margin-right: 1.5ch; text-align: right; color: var(--faint); user-select: none; -webkit-user-select: none; }
+  .hit { background: rgba(var(--warn-rgb), 0.25); outline: 1px solid rgba(var(--warn-rgb), 0.5); }
+  .hit.cur { background: rgba(var(--accent-rgb), 0.55); outline-color: var(--accent); color: var(--hi) !important; }
+  .find { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
+  .find input { all: unset; width: 180px; padding: 0 6px; border: 1px solid var(--line); color: var(--txt); background: rgba(var(--accent-rgb), 0.04); }
+  .find input:focus { border-color: rgba(var(--accent-rgb), 0.6); }
+  .find .cnt { min-width: 7ch; color: var(--txt2); }
+  .find .cnt.none { color: var(--warn); }
+  .tools button:disabled { opacity: 0.4; cursor: default; }
   .i { font-style: italic; }
   .b { font-weight: 700; }
   .hdrs { flex: 1; min-height: 0; overflow: auto; padding: 6px 10px 16px; user-select: text; -webkit-user-select: text; }
