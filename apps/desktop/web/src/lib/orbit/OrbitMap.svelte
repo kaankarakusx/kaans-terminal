@@ -177,7 +177,7 @@
 
   // Tam ekran sayfalar (temalar, ayarlar, sunucular, kod…) haritanın üstünü kaplar: görünmeyen sahne çizilmez.
   $effect(() => {
-    const covered = ui.themes || ui.board || ui.settings || ui.servers || !!ui.code
+    const covered = ui.themes || ui.board || ui.settings || ui.servers || ui.api || !!ui.code
     scene?.setVisible(inView && !covered)
   })
 

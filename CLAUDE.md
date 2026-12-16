@@ -340,6 +340,20 @@ okuyucusu yazılacak (tahminle yazma).
   `--hueN`), sağ tık menüsü, klavye (/ ↑↓←→ ↩ E ⌘N). `servers_probe`: ssh portuna TCP (2,5 sn; ProxyJump varsa
   "via proxy"), yalnızca sayfa açıkken 30 sn'de bir. Açık bağlantı = komutu `ssh` ve son argümanı hedef olan oturum.
 
+## API istemcisi (`src/api.rs`, `lib/api/`)
+- Postman gibi: `ui.page('api')` (activity bar `</>`), `lib/api/ApiPage.svelte`. Durum `client.svelte.ts` (koleksiyon
+  ağacı, sekmeler, yanıtlar; koleksiyon/geçmiş değişince gecikmeli `api_save_doc`). Model `types.ts`.
+- İstekleri yalnızca Rust gönderir (`api_send`, `ureq`; CSP değişmez, CORS yok). `{{değişken}}` yerine koyma Rust'ta:
+  koleksiyon değişkenleri, üstüne seçili ortam. `inherit` yetkisi sayfada çözülür (`effectiveAuth`).
+- Kayıtlar `<app_data>/api/{collections,environments,history}.json` (0600). **Gizli ortam değişkenleri dosyaya
+  yazılmaz**: Anahtar Zinciri / Windows Kimlik Bilgileri (`api::Secrets`, hesap `<envId>/<varId>`); sayfaya yalnızca
+  `hasValue`, değer göz düğmesiyle (`api_secret_get`). Gönderilen istekte gizli değerler `•••`.
+- **`redact()` istisnası:** yanıt gövdesi/başlıkları olduğu gibi gösterilir (kullanıcının kendi isteğinin yanıtı).
+- İçe aktarma `postman.ts` (Collection v2.0/2.1, Environment/Globals) ve `curl.ts` (URL çubuğuna yapıştırma da);
+  çevrilemeyen parça isteğin `notes`'una yazılır. Testler `lib/api/api.test.ts`, Rust `api::tests` (yerel sunucuyla).
+- Tauri pencere dosya bırakmayı yakalar: ağaçta HTML5 sürükle-bırak yok ("move to…" menüsü), içe aktarmada dosya seçici.
+- Henüz yok: dosya yükleme (multipart dosya alanı), script'ler, OAuth, WebSocket/GraphQL, TLS doğrulamasını kapatma.
+
 ## Token savers (`src/savers.rs`)
 - rtk: yalnızca **rtk-oss** (Apache-2.0; varsayılan rtk BUSL-1.1 motor içerir). Sürüm ve SHA-256
   `src-tauri/scripts/fetch-rtk.mjs` içinde sabit; ikili dosyalar git'e girmez, `resources/bin/<hedef>/` altına

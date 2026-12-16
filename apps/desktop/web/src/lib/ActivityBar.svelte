@@ -10,11 +10,11 @@
   import { label, shortcuts } from './shortcuts.svelte'
   import { ui } from './ui.svelte'
 
-  const sessionsOn = $derived(!ui.scm && !ui.friends && !ui.news && !ui.themes && !ui.board && !ui.settings && !ui.servers && !layout.isHidden('sessions'))
+  const sessionsOn = $derived(!ui.scm && !ui.friends && !ui.news && !ui.themes && !ui.board && !ui.settings && !ui.servers && !ui.api && !layout.isHidden('sessions'))
 
   /** Başka bir görünüm (tema sayfası, Source Control) açıksa onu kapatıp listeyi gösterir; değilse listeyi aç/kapat. */
   function sessions() {
-    if (ui.scm || ui.friends || ui.news || ui.themes || ui.board || ui.settings || ui.servers) {
+    if (ui.scm || ui.friends || ui.news || ui.themes || ui.board || ui.settings || ui.servers || ui.api) {
       ui.scm = false
       ui.friends = false
       ui.news = false
@@ -22,6 +22,7 @@
       ui.board = false
       ui.settings = false
       ui.servers = false
+      ui.api = false
       layout.show('sessions')
     } else layout.toggle('sessions')
   }
@@ -37,6 +38,9 @@
   </button>
   <button class:on={ui.servers} aria-pressed={ui.servers} title="servers (ssh)" aria-label="servers" onclick={() => ui.page('servers')}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1" /><rect x="3" y="13" width="18" height="7" rx="1" /><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6" /></svg>
+  </button>
+  <button class:on={ui.api} aria-pressed={ui.api} title="api client (http requests)" aria-label="api client" onclick={() => ui.page('api')}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5M13.5 5l-3 14" /></svg>
   </button>
   <button class:on={ui.friends} aria-pressed={ui.friends} title="friends & messages" aria-label="friends" onclick={() => ui.side('friends')}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6" /><circle cx="17" cy="9" r="2.6" /><path d="M16 14.2c3 .2 5 2.4 5 5.3" /></svg>

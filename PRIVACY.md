@@ -15,7 +15,10 @@ what stays local, what is sent to our server, and why.
 - **Settings, themes, layout, recent folders, the spending ledger and the daily activity log** (`activity.json`).
 - **Error log** (`errors.log`, in the app's data folder). Crashes and freezes are written there, with secrets masked.
   It is not sent anywhere; you can attach it to a bug report yourself.
-- Anything shown in the interface first passes through a mask that hides known secret formats (API keys, tokens,
+- **API client:** collections, environments and request history (`api/` in the app's data folder). Secret
+  environment variables are kept in your system keychain (macOS Keychain / Windows Credential Manager), never in
+  these files. Responses are shown as received (not masked), since they are the answer to your own request.
+- Anything else shown in the interface first passes through a mask that hides known secret formats (API keys, tokens,
   passwords in URLs).
 
 ## Sent to our server (only for social features)
@@ -48,6 +51,8 @@ Technical notes:
   masked) is sent to Anthropic by Claude Code, under Anthropic's terms — the same as using Claude Code yourself.
 - **Integrations** (Claude status line, theme, token savers) change other tools' settings only after you turn them on,
   with a backup first, and can be removed from the Integrations screen.
+- **API client** sends each request straight from your computer to the address you enter; nothing goes through our
+  server.
 - **Updates** are downloaded from our update server and verified with a signature before installing.
 
 ## Deleting your data

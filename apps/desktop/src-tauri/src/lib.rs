@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod ai;
+pub mod api;
 pub mod e2e;
 pub mod engine;
 pub mod gesture;
@@ -974,6 +975,11 @@ pub fn run() {
             servers::servers_delete,
             servers::server_connect,
             servers::servers_probe,
+            api::api_load,
+            api::api_save_doc,
+            api::api_save_envs,
+            api::api_secret_get,
+            api::api_send,
         ])
         .setup(move |app| {
             // Panikler ve donmalar yerel günlüğe (errors.log); bekçi iş parçacığı nabızlara bakar.

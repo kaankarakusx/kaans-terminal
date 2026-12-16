@@ -47,6 +47,7 @@ class Ui {
       this.board = false
       this.settings = false
       this.servers = false
+      this.api = false
     }
   }
   /** Tema sayfası (ana alanı kaplar) */
@@ -55,14 +56,17 @@ class Ui {
   board = $state(false)
   /** Kayıtlı sunucular (ssh) */
   servers = $state(false)
+  /** API istemcisi (Postman gibi) */
+  api = $state(false)
 
   /** Ana alanı kaplayan sayfalardan birini aç/kapat (aynı anda biri) */
-  page(which: 'themes' | 'board' | 'settings' | 'servers') {
+  page(which: 'themes' | 'board' | 'settings' | 'servers' | 'api') {
     const open = !this[which]
     this.themes = which === 'themes' && open
     this.board = which === 'board' && open
     this.settings = which === 'settings' && open
     this.servers = which === 'servers' && open
+    this.api = which === 'api' && open
   }
   /** Kod görüntüleyici (orta alan) */
   code = $state<CodeTarget | null>(null)

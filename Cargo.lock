@@ -2197,6 +2197,7 @@ dependencies = [
  "objc2-foundation",
  "portable-pty",
  "regex",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",

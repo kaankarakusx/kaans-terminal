@@ -17,6 +17,7 @@ const LANGS: Record<string, () => Promise<unknown>> = {
   svelte: () => import('shiki/langs/svelte.mjs'),
   css: () => import('shiki/langs/css.mjs'),
   html: () => import('shiki/langs/html.mjs'),
+  xml: () => import('shiki/langs/xml.mjs'),
   markdown: () => import('shiki/langs/markdown.mjs'),
   python: () => import('shiki/langs/python.mjs'),
   go: () => import('shiki/langs/go.mjs'),
@@ -34,7 +35,7 @@ const LANGS: Record<string, () => Promise<unknown>> = {
 const EXT: Record<string, string> = {
   ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'tsx', js: 'javascript', mjs: 'javascript',
   cjs: 'javascript', jsx: 'jsx', json: 'json', jsonc: 'json', rs: 'rust', svelte: 'svelte', css: 'css',
-  html: 'html', htm: 'html', md: 'markdown', py: 'python', go: 'go', toml: 'toml', yml: 'yaml', yaml: 'yaml',
+  html: 'html', htm: 'html', xml: 'xml', svg: 'xml', plist: 'xml', md: 'markdown', py: 'python', go: 'go', toml: 'toml', yml: 'yaml', yaml: 'yaml',
   sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript', sql: 'sql', java: 'java', kt: 'kotlin',
   kts: 'kotlin', swift: 'swift', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', cxx: 'cpp',
 }
