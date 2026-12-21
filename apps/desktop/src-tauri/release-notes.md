@@ -1,1 +1,1 @@
-- `api.client`: search inside the response body. Press ⌘F (Ctrl+F on Windows) or click **find**: every match is highlighted, ↩ / ⇧↩ (or ⌘G / ⇧⌘G) jump between them, esc closes.
+- Terminal: your messages in Claude Code follow the app theme's accent again instead of a flat gray. Newer Claude Code versions changed that gray, and the terminal now recognizes the whole range of it, so future tweaks keep working too.
