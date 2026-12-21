@@ -30,6 +30,7 @@
   import { inTauri } from '../lib/engine.svelte'
   import * as api from './api'
   import { TERM_FONT, xtermTheme } from './xtermTheme'
+  import { GrayTint } from './grayTint'
 
   let {
     paneId,
@@ -203,8 +204,20 @@
     window.addEventListener('themechange', onTheme)
 
     let disposed = false
+    // Claude'un sabit gri mesaj zemini → palet rengi (grayTint.ts). Yarım kalan dizi 30 ms içinde gelmezse aynen yazılır.
+    const tint = new GrayTint()
+    let tintTimer: ReturnType<typeof setTimeout> | undefined
+    const output = (bytes: Uint8Array) => {
+      clearTimeout(tintTimer)
+      term.write(tint.push(bytes))
+      if (tint.pending)
+        tintTimer = setTimeout(() => {
+          const rest = tint.flush()
+          if (rest) term.write(rest)
+        }, 30)
+    }
     void api
-      .attach(session, (bytes) => term.write(bytes))
+      .attach(session, output)
       .then((id) => {
         if (disposed) {
           void api.detach(id)
@@ -221,6 +234,7 @@
 
     return () => {
       disposed = true
+      clearTimeout(tintTimer)
       ro.disconnect()
       window.removeEventListener('themechange', onTheme)
       host?.removeEventListener('paste', onPaste, true)
@@ -265,18 +279,12 @@
   .xterm-host :global(.xterm-screen),
   .xterm-host :global(.xterm-rows) { background: transparent; }
   /* Claude Code kullanıcı mesajının zemini gri yerine temanın vurgu rengine boyanır. dark-ansi teması ANSI 8 (bright
-     black) zemin sınıfı kullanır (ANSI 8 yazı rengi değişmez); dark teması sabit rgb(55,55,55) / üzerine gelince
-     rgb(70,70,70) verir. xterm bunu satır içi stil yazar, tarayıcı `#373737`'yi `rgb(55, 55, 55)` diye yeniden yazar:
-     iki yazım da tutulur. DOM çizicide geçerli (saydam pencere). */
+     black) zemin sınıfı kullanır (ANSI 8 yazı rengi değişmez); dark teması sabit nötr gri verir, `grayTint.ts` onu
+     çıktı akışında ANSI 8 zemine (üzerine gelince palet 239'a) çevirir. DOM çizicide geçerli (saydam pencere). */
   .xterm-host :global(.xterm-rows .xterm-bg-8) {
     background-color: rgba(var(--accent-rgb), 0.16);
   }
-  .xterm-host :global(.xterm-rows span[style*='background-color:#373737']),
-  .xterm-host :global(.xterm-rows span[style*='background-color: rgb(55, 55, 55)']) {
-    background-color: rgba(var(--accent-rgb), 0.16) !important;
-  }
-  .xterm-host :global(.xterm-rows span[style*='background-color:#464646']),
-  .xterm-host :global(.xterm-rows span[style*='background-color: rgb(70, 70, 70)']) {
-    background-color: rgba(var(--accent-rgb), 0.24) !important;
+  .xterm-host :global(.xterm-rows .xterm-bg-239) {
+    background-color: rgba(var(--accent-rgb), 0.24);
   }
 </style>
